@@ -5,6 +5,7 @@ import subprocess
 import unittest
 
 from tests import test_runtime_behavior
+from tests.runtime import busybox_for_runtime
 
 
 ROOT = test_runtime_behavior.ROOT
@@ -34,7 +35,8 @@ class ActionShutdownTests(unittest.TestCase):
             runtime.env.update(BUNDLE_DIR=str(selected), KST_SHELL=str(wrapper),
                                PATH=str(runtime.bin) + ':' + os.environ['PATH'],
                                KST_LEGACY_DIR=str(runtime.root / 'absent-legacy'),
-                               KST_BUSYBOX=shutil.which('busybox') or str(runtime.root / 'absent-busybox'))
+                               KST_BUSYBOX=(busybox_for_runtime(runtime.root / 'busybox')
+                                            if shutil.which('busybox') else str(runtime.root / 'absent-busybox')))
             if standalone:
                 runtime.env['ASH_STANDALONE'] = '1'
             (runtime.state / 'current').symlink_to(selected)

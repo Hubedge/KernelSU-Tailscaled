@@ -10,6 +10,7 @@ import zipfile
 from pathlib import Path
 
 from tests import test_release_builder
+from tests.runtime import busybox_for_runtime
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -271,12 +272,7 @@ touch "$KST_ACTIVE_DIR/update"
         env = self.device("android-shell")
         commands = Path(env["KST_ACTIVE_DIR"]).parents[1] / "commands"
         (commands / "sh").symlink_to(shutil.which("mksh"))
-        # Ubuntu BusyBox omits flock; retain its real awk/mv and use host flock.
-        busybox = commands / "busybox"
-        busybox.write_text('#!/bin/sh\nif [ "$1" = flock ]; then shift; exec flock "$@"; fi\n'
-                           f'exec "{shutil.which("busybox")}" "$@"\n')
-        busybox.chmod(0o755)
-        env["KST_BUSYBOX"] = str(busybox)
+        env["KST_BUSYBOX"] = busybox_for_runtime(commands / "busybox")
         self.install(env)
         self.assert_usable(env)
 

@@ -10,6 +10,9 @@ import time
 import unittest
 from pathlib import Path
 
+from tests.runtime import busybox_for_runtime
+
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -322,6 +325,7 @@ class RuntimeBehaviorTests(unittest.TestCase):
 
     def check_hung_argument_reader(self, shell):
         self.start()
+        backend = busybox_for_runtime(self.root / 'busybox')
         busybox = self.bin / 'reader-busybox'
         busybox.write_text(
             '#!/bin/sh\n'
@@ -329,7 +333,7 @@ class RuntimeBehaviorTests(unittest.TestCase):
             '  echo $$ > "$FIXTURE_ROOT/argument-reader.pid"\n'
             '  exec sleep 30\n'
             'fi\n'
-            f'exec "{shutil.which("busybox")}" "$@"\n'
+            f'exec "{backend}" "$@"\n'
         )
         busybox.chmod(0o755)
         env = dict(self.env, KST_BUSYBOX=str(busybox))
@@ -654,7 +658,7 @@ case "$mode" in'''))
 
     @unittest.skipUnless(shutil.which('busybox'), 'Install BusyBox for its setsid launcher')
     def test_busybox_setsid_detaches_runtime_and_restarted_web(self):
-        self.env['KST_BUSYBOX'] = shutil.which('busybox')
+        self.env['KST_BUSYBOX'] = busybox_for_runtime(self.root / 'busybox')
         self.start()
         self.assertEqual(0, self.run_command('web-restart').returncode)
         for name in ['supervisor', 'tailscaled', 'web', 'tailscaled-log', 'web-log']:
