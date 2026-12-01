@@ -2,6 +2,7 @@ import hashlib
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -244,7 +245,7 @@ class InstallLifecycleTests(unittest.TestCase):
 
     def test_migration_rejects_legacy_watcher_with_exact_root_argument(self):
         self.legacy_identity()
-        watcher = subprocess.Popen(["/usr/bin/python3", "-c", "import time; time.sleep(30)",
+        watcher = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)",
                                     "inotifyd", "tailscaled.inotify", str(self.old_module)])
         try:
             self.run_control("migrate-legacy", ok=False)

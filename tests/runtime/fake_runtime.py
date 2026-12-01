@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/env python3
 import json
 import os
 import signal
@@ -25,6 +25,13 @@ if name == 'tailscaled':
     }))
     with (root / 'starts').open('a') as stream:
         stream.write(str(time.monotonic()) + '\n')
+    if (root / 'memory-only-prefs').exists():
+        prefs = json.loads((root / 'prefs.json').read_text())
+        prefs['NetfilterMode'] = 2
+        (root / 'prefs.json').write_text(json.dumps(prefs))
+    with (root / 'daemon-modes').open('a') as stream:
+        prefs = json.loads((root / 'prefs.json').read_text())
+        stream.write(json.dumps({'tun': option('--tun'), 'netfilter': prefs.get('NetfilterMode', 2)}) + '\n')
     if (root / 'daemon-fail').exists():
         sys.exit(1)
     sock = socket.socket(socket.AF_UNIX)
@@ -51,6 +58,15 @@ elif name == 'tailscale':
     elif 'set' in args:
         with (root / 'sets').open('a') as stream:
             stream.write(json.dumps(args) + '\n')
+        modes = [arg.split('=', 1)[1] for arg in args if arg.startswith('--netfilter-mode=')]
+        if modes:
+            active = json.loads((root / 'daemon-modes').read_text().splitlines()[-1])
+            if (root / 'netfilter-set-fail').exists() or ((root / 'netfilter-final-fail').exists() and active['tun'] != 'userspace-networking'):
+                sys.exit(1)
+            if not (root / 'netfilter-set-ignored').exists():
+                prefs = json.loads((root / 'prefs.json').read_text())
+                prefs['NetfilterMode'] = {'off': 0, 'on': 2}[modes[0]]
+                (root / 'prefs.json').write_text(json.dumps(prefs))
     else:
         sys.exit(2)
 elif name == 'ip':

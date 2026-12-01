@@ -39,7 +39,9 @@ class RuntimeBehaviorTests(unittest.TestCase):
         with socket.socket() as sock:
             sock.bind(('127.0.0.1', 0))
             self.port = sock.getsockname()[1]
-        self.config = (ROOT / 'tailscale/config/module.conf').read_text().replace('127.0.0.1:8088', f'127.0.0.1:{self.port}').replace('SUPERVISOR_INTERVAL=5', 'SUPERVISOR_INTERVAL=1').replace('RESTART_BACKOFF_MAX=60', 'RESTART_BACKOFF_MAX=4')
+        # Existing lifecycle regressions exercise supervision of an opted-in
+        # panel. Dedicated tests below exercise the new on-demand defaults.
+        self.config = (ROOT / 'tailscale/config/module.conf').read_text().replace('127.0.0.1:8088', f'127.0.0.1:{self.port}').replace('WEB_AUTOSTART=false', 'WEB_AUTOSTART=true').replace('SUPERVISOR_INTERVAL=30', 'SUPERVISOR_INTERVAL=1').replace('RESTART_BACKOFF_MAX=60', 'RESTART_BACKOFF_MAX=4')
         self.set_config(self.config)
         self.write_status()
         (self.root / 'prefs.json').write_text(json.dumps({'Hostname': '', 'CorpDNS': False, 'RouteAll': False, 'Persist': {'PrivateNodeKey': 'PRIVATE_SENTINEL'}}))
@@ -282,10 +284,10 @@ class RuntimeBehaviorTests(unittest.TestCase):
         self.assertFalse((self.root / 'sets').exists())
 
     def test_pid_starttime_prevents_reused_pid_termination(self):
-        proc = subprocess.Popen(['/bin/sleep', '30'])
+        proc = subprocess.Popen(['sleep', '30'])
         try:
             pidfile = self.state / 'run/foreign.pid'
-            result = self.common(f'write_pid "{pidfile}" {proc.pid} /bin/sleep; sed -i "2s/.*/1/" "{pidfile}"; stop_owned "{pidfile}" /bin/sleep')
+            result = self.common(f'write_pid "{pidfile}" {proc.pid} sleep; sed -i "2s/.*/1/" "{pidfile}"; stop_owned "{pidfile}" sleep')
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIsNone(proc.poll())
         finally:
@@ -293,10 +295,10 @@ class RuntimeBehaviorTests(unittest.TestCase):
             proc.wait()
 
     def test_failed_owned_stop_retains_record_and_returns_failure(self):
-        proc = subprocess.Popen(['/bin/sleep', '30'])
+        proc = subprocess.Popen(['sleep', '30'])
         try:
             pidfile = self.state / 'run/foreign.pid'
-            result = self.common(f'write_pid "{pidfile}" {proc.pid} /bin/sleep; kill() {{ return 1; }}; stop_owned "{pidfile}" /bin/sleep')
+            result = self.common(f'write_pid "{pidfile}" {proc.pid} sleep; kill() {{ return 1; }}; stop_owned "{pidfile}" sleep')
             self.assertNotEqual(result.returncode, 0)
             self.assertTrue(pidfile.exists())
             self.assertIsNone(proc.poll())
@@ -305,12 +307,12 @@ class RuntimeBehaviorTests(unittest.TestCase):
             proc.wait()
 
     def test_failed_identity_check_retains_live_process_record(self):
-        proc = subprocess.Popen(['/bin/sleep', '30'])
+        proc = subprocess.Popen(['sleep', '30'])
         try:
             pidfile = self.state / 'run/foreign.pid'
-            result = self.common(f'write_pid "{pidfile}" {proc.pid} /bin/sleep; '
+            result = self.common(f'write_pid "{pidfile}" {proc.pid} sleep; '
                                  'pid_matches() { return 1; }; '
-                                 f'stop_owned "{pidfile}" /bin/sleep')
+                                 f'stop_owned "{pidfile}" sleep')
             self.assertNotEqual(result.returncode, 0)
             self.assertTrue(pidfile.exists())
             self.assertIsNone(proc.poll())
@@ -421,8 +423,11 @@ class RuntimeBehaviorTests(unittest.TestCase):
         self.assertFalse((self.root / 'starts').exists())
 
     def test_duplicate_concurrent_start_is_singleton_and_stop_is_bounded(self):
+        # Both callers serialize a complete launch. Allow that launch to finish
+        # on loaded hosts; the separate lock-timeout test keeps its short limit.
+        env = dict(self.env, KST_LOCK_TIMEOUT='8')
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-            results = list(pool.map(lambda _: self.run_command('start'), range(2)))
+            results = list(pool.map(lambda _: self.run_command('start', env=env), range(2)))
         for result in results:
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(len((self.root / 'starts').read_text().splitlines()), 1)
@@ -772,6 +777,148 @@ case "$mode" in'''))
         environment = json.loads((self.root / 'daemon-environment.json').read_text())
         self.assertIsNone(environment['bind'])
 
+    def test_android_prepares_netfilter_before_native_start_and_preserves_identity_preferences(self):
+        (self.root / 'android-runtime').touch()
+        (self.state / 'tailscaled.state').write_text('EXISTING_IDENTITY')
+        original = {'Hostname': 'existing-name', 'CorpDNS': True, 'RouteAll': True,
+                    'ExitNodeID': 'existing-exit', 'AdvertiseRoutes': ['192.168.2.0/24'],
+                    'NetfilterMode': 2, 'Persist': {'PrivateNodeKey': 'PRIVATE_SENTINEL'}}
+        (self.root / 'prefs.json').write_text(json.dumps(original))
+        self.start()
+        modes = [json.loads(line) for line in (self.root / 'daemon-modes').read_text().splitlines()]
+        self.assertEqual([{'tun': 'userspace-networking', 'netfilter': 2},
+                          {'tun': 'tailscale0', 'netfilter': 0}], modes)
+        self.assertEqual('EXISTING_IDENTITY', (self.state / 'tailscaled.state').read_text())
+        self.assertEqual(original | {'NetfilterMode': 0}, json.loads((self.root / 'prefs.json').read_text()))
+        sets = [json.loads(line) for line in (self.root / 'sets').read_text().splitlines()]
+        self.assertEqual([['--socket=' + str(self.state / 'run/tailscaled.sock'),
+                           'set', '--netfilter-mode=off']], sets)
+        self.assertIn('netfilter-forwarding-unmanaged', {d['code'] for d in self.status()['diagnostics']})
+        # A user or profile may change preferences while running. The next
+        # restart must prepare them again, rather than trust an old marker.
+        (self.root / 'prefs.json').write_text(json.dumps(original))
+        self.assertIn('netfilter-conflict', {d['code'] for d in self.status()['diagnostics']})
+        self.assertEqual(0, self.run_command('restart').returncode)
+        modes = [json.loads(line) for line in (self.root / 'daemon-modes').read_text().splitlines()]
+        self.assertEqual(modes[:2], modes[2:])
+        self.assertNotIn('PRIVATE_SENTINEL', self.run_command('logs').stdout)
+
+    def test_android_netfilter_failure_never_starts_native_tun(self):
+        (self.root / 'android-runtime').touch()
+        for failure in ['netfilter-set-fail', 'netfilter-set-ignored']:
+            with self.subTest(failure=failure):
+                (self.root / failure).touch()
+                (self.root / 'prefs.json').write_text(json.dumps({'NetfilterMode': 2}))
+                self.assertNotEqual(0, self.run_command('start').returncode)
+                self.assertEqual('failed', self.status()['lifecycle'])
+                self.assertEqual('stopped', self.status()['components']['daemon'])
+                self.assertFalse((self.state / 'run/tailscaled.pid').exists())
+                self.assertFalse((self.state / 'run/tailscaled-log.pid').exists())
+                modes = [json.loads(line)['tun'] for line in (self.root / 'daemon-modes').read_text().splitlines()]
+                self.assertTrue(all(mode == 'userspace-networking' for mode in modes))
+                (self.root / failure).unlink()
+
+    def test_android_netfilter_on_is_an_explicit_opt_in(self):
+        (self.root / 'android-runtime').touch()
+        self.set_config(self.config.replace('NETFILTER_MODE=off', 'NETFILTER_MODE=on'))
+        self.start()
+        self.assertEqual(2, self.status()['prefs']['NetfilterMode'])
+        self.assertIn('--netfilter-mode=on', (self.root / 'sets').read_text())
+
+    def test_fresh_android_memory_only_prefs_are_applied_before_login(self):
+        (self.root / 'android-runtime').touch()
+        (self.root / 'memory-only-prefs').touch()
+        self.write_status(backend='NeedsLogin', peers=False)
+        self.set_config(self.config.replace('WEB_AUTOSTART=true', 'WEB_AUTOSTART=false'))
+        self.start()
+        status = self.status()
+        self.assertEqual('NeedsLogin', status['tailscale']['BackendState'])
+        self.assertEqual(0, status['prefs']['NetfilterMode'])
+        self.assertEqual('stopped', status['components']['web'])
+        sets = [json.loads(line) for line in (self.root / 'sets').read_text().splitlines()]
+        self.assertEqual(2, sum('--netfilter-mode=off' in args for args in sets))
+        self.assertEqual(0, self.run_command('web-restart').returncode)
+        self.assertEqual(0, self.status()['prefs']['NetfilterMode'])
+
+    def test_final_android_netfilter_failure_stops_native_and_keeps_panel_closed(self):
+        (self.root / 'android-runtime').touch()
+        (self.root / 'memory-only-prefs').touch()
+        (self.root / 'netfilter-final-fail').touch()
+        self.write_status(backend='NeedsLogin', peers=False)
+        self.assertNotEqual(0, self.run_command('start').returncode)
+        self.assertTrue(all(value == 'stopped' for value in self.status()['components'].values()))
+        self.assertFalse((self.state / 'run/tailscaled.pid').exists())
+        self.assertFalse((self.state / 'run/tailscaled-log.pid').exists())
+        modes = [json.loads(line)['tun'] for line in (self.root / 'daemon-modes').read_text().splitlines()]
+        self.assertEqual(['userspace-networking', 'tailscale0'], modes)
+
+    def test_panel_stays_off_until_requested_and_restart_resets_demand(self):
+        self.set_config(self.config.replace('WEB_AUTOSTART=true', 'WEB_AUTOSTART=false'))
+        self.start()
+        time.sleep(1.2)
+        status = self.status()
+        self.assertEqual('running', status['lifecycle'])
+        self.assertEqual('stopped', status['components']['web'])
+        self.assertNotIn('web-unavailable', {d['code'] for d in status['diagnostics']})
+        self.assertFalse(status['webRequested'])
+        for name in ['web.pid', 'web-log.pid', 'web.fifo']:
+            self.assertFalse((self.state / 'run' / name).exists())
+        self.assertEqual(0, self.run_command('web-restart').returncode)
+        self.assertEqual('running', self.status()['components']['web'])
+        self.assertTrue(self.status()['webRequested'])
+        pid = int((self.state / 'run/web.pid').read_text().splitlines()[0])
+        os.kill(pid, signal.SIGKILL)
+        time.sleep(2.2)
+        self.assertEqual('running', self.status()['components']['web'])
+        self.assertEqual(0, self.run_command('web-stop').returncode)
+        time.sleep(1.2)
+        self.assertEqual('stopped', self.status()['components']['web'])
+        self.assertEqual(0, self.run_command('web-restart').returncode)
+        self.assertEqual(0, self.run_command('restart').returncode)
+        self.assertEqual('stopped', self.status()['components']['web'])
+        self.assertFalse((self.state / 'run/web-wanted').exists())
+
+    def test_legacy_idle_settings_adopt_new_defaults_without_rewriting_config(self):
+        legacy = 'MODE=native\nSUPERVISOR_INTERVAL=5\n'
+        self.set_config(legacy)
+        result = self.common('load_config && printf "%s %s %s %s" "$SUPERVISOR_INTERVAL" "$SUMMARY_INTERVAL" "$WEB_AUTOSTART" "$NETFILTER_MODE"')
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual('30 300 false off', result.stdout)
+        self.assertEqual(legacy, (self.state / 'config/module.conf').read_text())
+        self.set_config(legacy + 'SUMMARY_INTERVAL=600\nWEB_AUTOSTART=true\n')
+        result = self.common('load_config && printf "%s %s %s" "$SUPERVISOR_INTERVAL" "$SUMMARY_INTERVAL" "$WEB_AUTOSTART"')
+        self.assertEqual('5 600 true', result.stdout)
+
+    def test_invalid_power_settings_are_rejected(self):
+        for setting in ['WEB_AUTOSTART=maybe', 'NETFILTER_MODE=nodivert', 'SUMMARY_INTERVAL=5']:
+            self.set_config(setting + '\n')
+            self.assertNotEqual(0, self.run_command('start').returncode, setting)
+        self.assertFalse((self.root / 'starts').exists())
+
+    def test_long_idle_timer_is_reaped_when_stopping_supervisor(self):
+        shells = ['/bin/sh', shutil.which('mksh')]
+        if shutil.which('busybox'):
+            ash = self.bin / 'ash-shell'
+            ash.write_text('#!/bin/sh\nexec "' + shutil.which('busybox') + '" sh "$@"\n')
+            ash.chmod(0o755)
+            shells.append(str(ash))
+        for shell in shells:
+            if not shell:
+                continue
+            with self.subTest(shell=shell):
+                self.set_config(self.config.replace('SUPERVISOR_INTERVAL=1', 'SUPERVISOR_INTERVAL=300'))
+                env = dict(self.env, KST_SHELL=shell)
+                self.assertEqual(0, self.run_command('start', env=env).returncode)
+                time.sleep(1)
+                pid = int((self.state / 'run/supervisor.pid').read_text().splitlines()[0])
+                children = Path(f'/proc/{pid}/task/{pid}/children').read_text().split()
+                # mksh/ash may implement sleep in a forked shell process.
+                timers = children
+                self.assertTrue(timers)
+                self.assertEqual(0, self.run_command('stop', env=env).returncode)
+                for timer in timers:
+                    self.assertFalse(Path(f'/proc/{timer}').exists())
+
     def test_running_android_does_not_treat_mark_probe_as_login_failure(self):
         (self.root / 'android-runtime').touch()
         (self.root / 'marked-route-fail').touch()
@@ -870,9 +1017,16 @@ case "$mode" in'''))
     def test_log_writer_has_a_real_disk_limit(self):
         target = self.state / 'logs/fixture.log'
         target.parent.mkdir()
-        result = subprocess.run(['awk', '-v', 'destination=' + str(target), '-f', str(self.scripts / 'log-filter.awk')], input=('x' * 1000 + '\n') * 1000, text=True, capture_output=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertLessEqual(target.stat().st_size, 262144)
+        engines = [['awk']]
+        if shutil.which('busybox'):
+            engines.append([shutil.which('busybox'), 'awk'])
+        for engine in engines:
+            for persistent in ['0', '1']:
+                with self.subTest(engine=engine, persistent=persistent):
+                    result = subprocess.run(engine + ['-v', 'persistent=' + persistent, '-v', 'destination=' + str(target), '-f', str(self.scripts / 'log-filter.awk')], input=('x' * 1000 + '\n') * 1000 + 'tskey-auth-SECRET\nlast line\n', text=True, capture_output=True)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertLessEqual(target.stat().st_size, 262144)
+                    self.assertTrue(target.read_text().endswith('[REDACTED sensitive log entry]\nlast line\n'))
 
     def test_json_escape_round_trips_control_characters(self):
         value = 'quote " slash \\ tab\t cr\r newline\nend'

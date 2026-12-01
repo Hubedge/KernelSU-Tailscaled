@@ -8,6 +8,7 @@ runtime_stop() {
   printf '0\n' > "$RUN_DIR/wanted"
   # The supervisor's TERM trap exits without acquiring this controller lock.
   stop_owned "$SUPERVISOR_PID" "$SUPERVISOR_SCRIPT" || failed=1
+  rm -f "$RUN_DIR/web-wanted"
   "$KST_SHELL" "$WEB_SCRIPT" stop 9>&9 || failed=1
   "$KST_SHELL" "$TUNNEL_SCRIPT" stop 9>&9 || failed=1
   "$KST_SHELL" "$DAEMON_SCRIPT" stop 9>&9 || failed=1
@@ -46,7 +47,7 @@ runtime_start() {
     return 1
   fi
   "$KST_SHELL" "$TUNNEL_SCRIPT" start 9>&9 || log WARN 'Data-plane helper startup failed'
-  "$KST_SHELL" "$WEB_SCRIPT" start 9>&9 || log WARN 'Official web panel startup failed'
+  if web_requested; then "$KST_SHELL" "$WEB_SCRIPT" start 9>&9 || log WARN 'Official web panel startup failed'; fi
   if ! supervisor_health; then
     if ! spawn_background supervisor quiet /dev/null "$KST_SHELL" "$SUPERVISOR_SCRIPT" ||
       ! record_background "$LAUNCHED_HANDOFF" "$SUPERVISOR_PID" "$SUPERVISOR_SCRIPT"; then
@@ -64,7 +65,15 @@ runtime_enable() { rm -f "$MODDIR/disable"; runtime_start; }
 runtime_disable() { : > "$MODDIR/disable"; runtime_stop; }
 runtime_toggle() { if module_disabled; then runtime_enable; else runtime_disable; fi; }
 runtime_restart() { runtime_stop >/dev/null && runtime_start; }
-web_restart() { "$KST_SHELL" "$WEB_SCRIPT" stop 9>&9 && "$KST_SHELL" "$WEB_SCRIPT" start 9>&9; }
+web_restart() {
+  load_config && ! module_disabled && daemon_running || return 1
+  printf '1\n' > "$RUN_DIR/web-wanted" || return 1
+  "$KST_SHELL" "$WEB_SCRIPT" stop 9>&9 && "$KST_SHELL" "$WEB_SCRIPT" start 9>&9
+}
+web_stop() {
+  printf '0\n' > "$RUN_DIR/web-wanted" || return 1
+  "$KST_SHELL" "$WEB_SCRIPT" stop 9>&9
+}
 
 version_of() { sed -n 's/^version=//p' "$1/module.prop" 2>/dev/null | head -n 1; }
 version_json() {
@@ -75,10 +84,11 @@ version_json() {
 
 status_json() {
   local enabled=true supervisor=stopped daemon=stopped web=stopped lifecycle=stopped config_ok=1
-  local tailscale_status=null tailscale_prefs=null module_version engine_version backend warning health saved
+  local tailscale_status=null tailscale_prefs=null module_version engine_version backend warning health saved netfilter web_needed=false
   DIAGNOSTICS=
   DATA_PLANE=stopped
   load_config || { config_ok=0; diagnostic config-invalid error "$CONFIG_ERROR"; }
+  web_requested && web_needed=true
   module_disabled && enabled=false
   supervisor_health && supervisor=running
   daemon_running && daemon=running
@@ -102,6 +112,15 @@ status_json() {
     else DATA_PLANE=unknown
     fi
     if [ "$tailscale_prefs" != null ]; then
+      if [ "$ANDROID_NATIVE" = true ]; then
+        netfilter=$(printf '%s' "$tailscale_prefs" | json_read netfilter-mode) || netfilter=unknown
+        if [ "$NETFILTER_MODE" = off ] && [ "$netfilter" != 0 ]; then
+          diagnostic netfilter-conflict warning 'Native netfilter mode differs from the configured off setting; restart the runtime to reapply it'
+        fi
+        if [ "$NETFILTER_MODE" = off ] && printf '%s' "$tailscale_prefs" | json_read warnings | grep -qx advertised; then
+          diagnostic netfilter-forwarding-unmanaged warning 'Netfilter is off: advertised subnet or exit routes require separately managed forwarding and NAT'
+        fi
+      fi
       for warning in $(printf '%s' "$tailscale_prefs" | json_read warnings); do
         case "$warning" in
           dns) diagnostic dns-accepted warning 'Effective preferences accept Tailscale DNS settings' ;;
@@ -119,8 +138,8 @@ status_json() {
   elif [ "$daemon" = running ]; then
     lifecycle=running
     backend=$(printf '%s' "$tailscale_status" | json_read backend 2>/dev/null)
-    if [ "$supervisor" != running ] || [ "$web" != running ] || [ "$DATA_PLANE" != running ] || [ -n "$health" ]; then lifecycle=degraded; fi
-    [ "$web" = running ] || diagnostic web-unavailable warning 'Official loopback web panel is not ready'
+    if [ "$supervisor" != running ] || { [ "$web_needed" = true ] && [ "$web" != running ]; } || [ "$DATA_PLANE" != running ] || [ -n "$health" ]; then lifecycle=degraded; fi
+    if [ "$web_needed" = true ] && [ "$web" != running ]; then diagnostic web-unavailable warning 'Official loopback web panel is not ready'; fi
     [ "$supervisor" = running ] || diagnostic supervisor-unavailable warning 'Runtime supervision is not running'
   elif [ "$saved" = starting ]; then lifecycle=starting
   elif [ "$saved" = failed ] || [ "$(sed -n '1p' "$RUN_DIR/wanted" 2>/dev/null)" = 1 ]; then
@@ -134,7 +153,7 @@ status_json() {
   module_version=$(version_of "$BUNDLE_DIR")
   engine_version=$(bounded "$KST_CLI_TIMEOUT" "$TAILSCALE_BIN" version 2>/dev/null | head -n 1 | redact)
   printf '{"schemaVersion":2,"enabled":%s,"mode":"%s","lifecycle":"%s",' "$enabled" "$MODE" "$lifecycle"
-  printf '"webListen":"%s",' "$(json_escape "$WEB_LISTEN")"
+  printf '"webListen":"%s","webRequested":%s,' "$(json_escape "$WEB_LISTEN")" "$web_needed"
   printf '"moduleVersion":"%s","tailscaleVersion":"%s",' "$(json_escape "$module_version")" "$(json_escape "$engine_version")"
   printf '"components":{"supervisor":"%s","daemon":"%s","dataPlane":"%s","web":"%s"},' "$supervisor" "$daemon" "$DATA_PLANE" "$web"
   printf '"runtime":{"activeVersion":'; version_json "$BUNDLE_DIR"
@@ -164,5 +183,6 @@ case "$1" in
   logs) runtime_logs ;;
   diagnostics) status_json; runtime_logs ;;
   web-restart) with_control_lock web_restart ;;
-  *) echo 'usage: tailscale-service {enable|disable|toggle|start|stop|restart|status|status-json|logs|web-restart|diagnostics}' >&2; exit 2 ;;
+  web-stop) with_control_lock web_stop ;;
+  *) echo 'usage: tailscale-service {enable|disable|toggle|start|stop|restart|status|status-json|logs|web-restart|web-stop|diagnostics}' >&2; exit 2 ;;
 esac

@@ -21,6 +21,7 @@ export interface RuntimeStatus {
   lifecycle: Lifecycle;
   mode: "native" | "userspace";
   panelURL: string;
+  webRequested: boolean;
   hostname: string | null;
   backendState: string;
   ipv4: string | null;
@@ -144,12 +145,16 @@ export function parseRuntimeStatus(input: string): RuntimeStatus {
     if (typeof webListen !== "string" || !/^127\.0\.0\.1:[1-9][0-9]{0,4}$/.test(webListen) || Number(webListen.split(":")[1]) > 65535) {
       throw new Error("Invalid runtime status");
     }
+    if (raw.webRequested !== undefined && typeof raw.webRequested !== "boolean") {
+      throw new Error("Invalid runtime status");
+    }
     return {
       schemaVersion: 2,
       enabled: raw.enabled,
       lifecycle,
       mode,
       panelURL: `http://${webListen}/`,
+      webRequested: raw.webRequested ?? true,
       hostname,
       backendState,
       ipv4,

@@ -28,6 +28,18 @@ describe("renderDashboard", () => {
     );
     expect(root.querySelector("[data-action=open-panel]")).not.toBeNull();
   });
+
+  it("shows an unused optional panel neutrally while retaining required-panel failures", () => {
+    const root = document.createElement("div");
+    const data = { ...running, webRequested: false, components: { ...running.components, web: "stopped" } };
+    renderDashboard(root, parseRuntimeStatus(JSON.stringify(data)));
+    expect(root.querySelector('[data-state="idle"]')?.textContent).toContain("本地面板按需启动");
+    renderDashboard(root, parseRuntimeStatus(JSON.stringify({ ...data, webRequested: true })));
+    expect(root.querySelector('[data-state="idle"]')).toBeNull();
+    expect(root.querySelector('[data-state="stopped"]')?.textContent).toContain("本地面板已停止");
+    renderDashboard(root, parseRuntimeStatus(JSON.stringify({ ...data, enabled: false, components: { ...data.components, daemon: "stopped" } })));
+    expect(root.querySelector('[data-state="idle"]')).toBeNull();
+  });
 });
 
 describe("schema 2 dashboard", () => {

@@ -111,17 +111,50 @@ MODE=native
 TUN_NAME=tailscale0
 TAILSCALE_PORT=41641
 WEB_LISTEN=127.0.0.1:8088
+WEB_AUTOSTART=false
+NETFILTER_MODE=off
 SOCKS_LISTEN=127.0.0.1:1055
 CONTROL_PROXY=
 DEVICE_HOSTNAME=
-SUPERVISOR_INTERVAL=5
+SUPERVISOR_INTERVAL=30
+SUMMARY_INTERVAL=300
 RESTART_BACKOFF_MAX=60
 ```
 
-The supervisor checks process liveness every `SUPERVISOR_INTERVAL` seconds.
+The supervisor checks process liveness every `SUPERVISOR_INTERVAL` seconds
+(30 by default; a crashed process or manager disable marker can take that long
+to be detected). Explicit controller stop/disable interrupts the idle timer.
 Unchanged checks avoid control locks, CLI queries, and metadata writes. The
-module-list description refreshes on control/recovery events and once a minute;
+module-list description refreshes on control/recovery events and every
+`SUMMARY_INTERVAL` seconds (300 by default);
 its timestamp changes only when the summary changes. WebUI reads live status.
+Existing configuration files are preserved. A legacy `SUPERVISOR_INTERVAL=5`
+without the new `SUMMARY_INTERVAL` key uses 30 seconds. To explicitly retain
+five-second checks, add `SUMMARY_INTERVAL=300` alongside that setting.
+
+The official loopback web panel starts when opened from the dashboard. Its
+intentional absence is healthy and saves the web process and its log reader.
+Once requested, it is supervised until runtime stop/restart, or
+`control.sh web-stop`. Set `WEB_AUTOSTART=true` for the previous boot behavior.
+The dashboard shows an unused panel as “按需启动”. Log readers block on their
+pipes and flush bounded, redacted output without reopening the file per line.
+
+Android native mode defaults to `NETFILTER_MODE=off`. Startup applies and
+verifies this preference through the official CLI in a temporary userspace
+daemon before starting native TUN, then verifies it again before completing
+startup. This also handles fresh profiles whose preferences are memory-only
+until login. Verification failure blocks startup. The native engine cleans up
+stale Tailscale firewall hooks; no firewall-repair loop is added.
+
+With netfilter off, the module does not provide forwarding/NAT for advertised
+subnet or exit routes; those require separate configuration or opting back in.
+Set `NETFILTER_MODE=on` to opt into upstream firewall management at the next
+restart. Userspace mode and non-Android hosts retain their preferences. Other
+saved settings are preserved. The dashboard reports advertised routes and
+netfilter preference mismatches; restart reapplies the configured mode.
+Netfilter mode persists in Tailscale state across module downgrades too.
+Linux policy rules `5210–5270` and their fwmarks remain for the
+[Android routing follow-up](https://github.com/Hubedge/KernelSU-Tailscaled/issues/1).
 
 Disabling the module stops the runtime. After re-enabling the manager switch,
 use WebUI Restart to start it again; an enabled module starts automatically at
@@ -148,7 +181,7 @@ not treat an inconclusive ownership check as proof that the process exited.
 ```text
 /data/adb/modules/kernelsu-tailscaled/control.sh
   {enable|disable|toggle|start|stop|restart|status|status-json|logs|
-   web-restart|diagnostics|migration-status|migrate-legacy|apply-staged}
+   web-restart|web-stop|diagnostics|migration-status|migrate-legacy|apply-staged}
 ```
 
 The WebUI invokes only a fixed command allowlist. The full official panel binds

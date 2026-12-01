@@ -42,6 +42,46 @@ daemon_stop() {
   rm -f "$SOCKET_FILE"
 }
 
+wait_for_daemon() {
+  local deadline=$(($(date +%s) + KST_START_TIMEOUT))
+  while [ "$(date +%s)" -lt "$deadline" ]; do
+    daemon_health && return 0
+    daemon_running || break
+    sleep 0.2
+  done
+  return 1
+}
+
+verify_android_netfilter() {
+  local expected=0 prefs current
+  [ "$NETFILTER_MODE" != on ] || expected=2
+  prefs=$(cli_json prefs debug prefs) || return 1
+  current=$(printf '%s' "$prefs" | json_read netfilter-mode) || return 1
+  [ "$current" = "$expected" ]
+}
+
+apply_android_netfilter() {
+  bounded "$KST_CLI_TIMEOUT" "$TAILSCALE_BIN" --socket="$SOCKET_FILE" set --netfilter-mode="$NETFILTER_MODE" >/dev/null 2>&1 &&
+    verify_android_netfilter
+}
+
+prepare_android_netfilter() {
+  # Use the supported preference API before giving the Linux engine a TUN.
+  # Userspace networking has no OS router, so persisted netfilter=on cannot
+  # install conflicting hooks during this short preparation phase. The final
+  # native engine's normal cleanup removes stale Tailscale firewall state.
+  launch_logged tailscaled "$DAEMON_PID" "$TAILSCALED_BIN" "--socket=$SOCKET_FILE" "$TAILSCALED_BIN" \
+    --tun=userspace-networking --state="$STATE_FILE" --socket="$SOCKET_FILE" --port="$TAILSCALE_PORT" --no-logs-no-support || return 1
+  if wait_for_daemon && apply_android_netfilter; then
+    daemon_stop || return 1
+    log INFO "Prepared Android native netfilter mode: $NETFILTER_MODE"
+    return 0
+  fi
+  log ERROR 'Android netfilter preference could not be applied and verified; native startup blocked'
+  daemon_stop
+  return 1
+}
+
 daemon_start() {
   load_config || { log ERROR "$CONFIG_ERROR"; return 1; }
   if [ "$ENGINE_DIR" != "$BUNDLE_DIR" ]; then engine_verify "$ENGINE_DIR" || return 1; fi
@@ -52,13 +92,14 @@ daemon_start() {
   ensure_dirs || return 1
   [ -e "$STATE_FILE" ] || : > "$FRESH_MARKER"
   rm -f "$SOCKET_FILE"
-  local tun="$TUN_NAME" deadline
+  local tun="$TUN_NAME"
   [ "$MODE" = userspace ] && tun=userspace-networking
   if [ -n "$CONTROL_PROXY" ]; then
     export HTTP_PROXY="$CONTROL_PROXY" HTTPS_PROXY="$CONTROL_PROXY" NO_PROXY="127.0.0.1,localhost"
   else
     unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
   fi
+  if [ "$ANDROID_NATIVE" = true ]; then prepare_android_netfilter || return 1; fi
   if [ "$MODE" = userspace ]; then
     launch_logged tailscaled "$DAEMON_PID" "$TAILSCALED_BIN" "--socket=$SOCKET_FILE" "$TAILSCALED_BIN" \
       --tun="$tun" --socks5-server="$SOCKS_LISTEN" --state="$STATE_FILE" --socket="$SOCKET_FILE" --port="$TAILSCALE_PORT" --no-logs-no-support || return 1
@@ -66,15 +107,17 @@ daemon_start() {
     launch_logged tailscaled "$DAEMON_PID" "$TAILSCALED_BIN" "--socket=$SOCKET_FILE" "$TAILSCALED_BIN" \
       --tun="$tun" --state="$STATE_FILE" --socket="$SOCKET_FILE" --port="$TAILSCALE_PORT" --no-logs-no-support || return 1
   fi
-  deadline=$(($(date +%s) + KST_START_TIMEOUT))
-  while [ "$(date +%s)" -lt "$deadline" ]; do
-    if daemon_health; then
-      if initialize_hostname; then [ ! -f "$STATE_FILE" ] || chmod 0600 "$STATE_FILE"; return 0; fi
-      break
+  if wait_for_daemon; then
+    # New logged-out profiles are memory-only until login. Their preference
+    # resets between the preparation daemon and this one. They have no active
+    # network map/firewall yet; configure them before exposing login via web.
+    if [ "$ANDROID_NATIVE" = true ] && ! verify_android_netfilter && ! apply_android_netfilter; then
+      log ERROR 'Native Android netfilter verification failed'
+    elif initialize_hostname; then
+      [ ! -f "$STATE_FILE" ] || chmod 0600 "$STATE_FILE"
+      return 0
     fi
-    daemon_running || break
-    sleep 0.2
-  done
+  fi
   daemon_stop
   return 1
 }

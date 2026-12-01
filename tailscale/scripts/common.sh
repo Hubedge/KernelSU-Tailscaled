@@ -41,11 +41,15 @@ MODE=native
 TUN_NAME=tailscale0
 TAILSCALE_PORT=41641
 WEB_LISTEN=127.0.0.1:8088
+WEB_AUTOSTART=false
+NETFILTER_MODE=off
 SOCKS_LISTEN=127.0.0.1:1055
 CONTROL_PROXY=
 DEVICE_HOSTNAME=
-SUPERVISOR_INTERVAL=5
+SUPERVISOR_INTERVAL=30
+SUMMARY_INTERVAL=300
 RESTART_BACKOFF_MAX=60
+ANDROID_NATIVE=false
 LOADED_CONFIG=
 LOADED_CONFIG_TEXT=
 
@@ -115,7 +119,8 @@ parse_config() {
   # Every snapshot starts from defaults, including keys omitted by the file.
   local MODE=native TUN_NAME=tailscale0 TAILSCALE_PORT=41641
   local WEB_LISTEN=127.0.0.1:8088 SOCKS_LISTEN=127.0.0.1:1055
-  local CONTROL_PROXY='' DEVICE_HOSTNAME='' SUPERVISOR_INTERVAL=5 RESTART_BACKOFF_MAX=60
+  local CONTROL_PROXY='' DEVICE_HOSTNAME='' SUPERVISOR_INTERVAL=30 RESTART_BACKOFF_MAX=60
+  local WEB_AUTOSTART=false NETFILTER_MODE=off SUMMARY_INTERVAL=300 summary_configured=false
   local line key value
   while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in '' | \#*) continue ;; *=*) ;; *) CONFIG_ERROR='Malformed configuration line'; return 1 ;; esac
@@ -127,6 +132,8 @@ parse_config() {
         [ "${#value}" -le 15 ] || { CONFIG_ERROR='TUN_NAME exceeds interface limit'; return 1; }; TUN_NAME=$value ;;
       TAILSCALE_PORT) valid_number "$value" 1 65535 || { CONFIG_ERROR='Invalid TAILSCALE_PORT'; return 1; }; TAILSCALE_PORT=$value ;;
       WEB_LISTEN) valid_loopback "$value" || { CONFIG_ERROR='Invalid loopback WEB_LISTEN'; return 1; }; WEB_LISTEN=$value ;;
+      WEB_AUTOSTART) case "$value" in true | false) WEB_AUTOSTART=$value ;; *) CONFIG_ERROR='Invalid WEB_AUTOSTART'; return 1 ;; esac ;;
+      NETFILTER_MODE) case "$value" in off | on) NETFILTER_MODE=$value ;; *) CONFIG_ERROR='Invalid NETFILTER_MODE'; return 1 ;; esac ;;
       SOCKS_LISTEN) valid_loopback "$value" || { CONFIG_ERROR='Invalid loopback SOCKS_LISTEN'; return 1; }; SOCKS_LISTEN=$value ;;
       CONTROL_PROXY)
         case "$value" in '') ;; http://127.0.0.1:* | socks5://127.0.0.1:*)
@@ -136,12 +143,17 @@ parse_config() {
       DEVICE_HOSTNAME) case "$value" in *[!a-zA-Z0-9_.\ -]*) CONFIG_ERROR='Invalid DEVICE_HOSTNAME'; return 1 ;; esac
         [ "${#value}" -le 63 ] || { CONFIG_ERROR='DEVICE_HOSTNAME exceeds DNS label limit'; return 1; }; DEVICE_HOSTNAME=$value ;;
       SUPERVISOR_INTERVAL) valid_number "$value" 1 300 || { CONFIG_ERROR='Invalid SUPERVISOR_INTERVAL'; return 1; }; SUPERVISOR_INTERVAL=$value ;;
+      SUMMARY_INTERVAL) valid_number "$value" 60 3600 || { CONFIG_ERROR='Invalid SUMMARY_INTERVAL'; return 1; }; SUMMARY_INTERVAL=$value; summary_configured=true ;;
       RESTART_BACKOFF_MAX) valid_number "$value" 1 300 || { CONFIG_ERROR='Invalid RESTART_BACKOFF_MAX'; return 1; }; RESTART_BACKOFF_MAX=$value ;;
       *) CONFIG_ERROR='Unknown configuration key'; return 1 ;;
     esac
   done <<EOF
 $1
 EOF
+  # Old installations explicitly stored the former five-second default. Apply
+  # the new idle default without rewriting their configuration; adding the new
+  # summary setting makes an explicitly chosen five-second interval effective.
+  if [ "$summary_configured" = false ] && [ "$SUPERVISOR_INTERVAL" = 5 ]; then SUPERVISOR_INTERVAL=30; fi
   CONFIG_VALUES="$MODE
 $TUN_NAME
 $TAILSCALE_PORT
@@ -150,7 +162,10 @@ $SOCKS_LISTEN
 $CONTROL_PROXY
 $DEVICE_HOSTNAME
 $SUPERVISOR_INTERVAL
-$RESTART_BACKOFF_MAX"
+$RESTART_BACKOFF_MAX
+$WEB_AUTOSTART
+$NETFILTER_MODE
+$SUMMARY_INTERVAL"
 }
 
 load_config() {
@@ -172,14 +187,17 @@ load_config() {
     IFS= read -r MODE; IFS= read -r TUN_NAME; IFS= read -r TAILSCALE_PORT
     IFS= read -r WEB_LISTEN; IFS= read -r SOCKS_LISTEN; IFS= read -r CONTROL_PROXY
     IFS= read -r DEVICE_HOSTNAME; IFS= read -r SUPERVISOR_INTERVAL; IFS= read -r RESTART_BACKOFF_MAX
+    IFS= read -r WEB_AUTOSTART; IFS= read -r NETFILTER_MODE; IFS= read -r SUMMARY_INTERVAL
   } <<EOF
 $CONFIG_VALUES
 EOF
   unset CONFIG_VALUES
+  ANDROID_NATIVE=false
   # Official Linux binaries otherwise mark sockets into main, which Android
   # commonly leaves without a default route. Let upstream discover and bind
   # the actual outbound interface rather than copying Android routes.
   if [ "$MODE" = native ] && is_android_runtime; then
+    ANDROID_NATIVE=true
     export TS_FORCE_LINUX_BIND_TO_DEVICE=true
   else
     unset TS_FORCE_LINUX_BIND_TO_DEVICE
@@ -446,9 +464,9 @@ launch_logged() {
   rm -f "$fifo"
   mkfifo -m 0600 "$fifo" || return 1
   if [ -x "$KST_BUSYBOX" ]; then
-    spawn_background "$name-log" input "$fifo" "$KST_BUSYBOX" awk -v destination="$LOG_DIR/$name.log" -f "$SCRIPT_DIR/log-filter.awk" || return 1
+    spawn_background "$name-log" input "$fifo" "$KST_BUSYBOX" awk -v persistent=1 -v destination="$LOG_DIR/$name.log" -f "$SCRIPT_DIR/log-filter.awk" || return 1
   else
-    spawn_background "$name-log" input "$fifo" awk -v destination="$LOG_DIR/$name.log" -f "$SCRIPT_DIR/log-filter.awk" || return 1
+    spawn_background "$name-log" input "$fifo" awk -v persistent=1 -v destination="$LOG_DIR/$name.log" -f "$SCRIPT_DIR/log-filter.awk" || return 1
   fi
   logger_handoff=$LAUNCHED_HANDOFF
   if ! spawn_background "$name" output "$fifo" "$@"; then
@@ -505,6 +523,15 @@ module_disabled() { [ -f "$MODDIR/disable" ] || [ -f "$MODDIR/remove" ]; }
 daemon_running() { owned_alive "$DAEMON_PID" "$TAILSCALED_BIN" "--socket=$SOCKET_FILE"; }
 supervisor_health() { owned_alive "$SUPERVISOR_PID" "$SUPERVISOR_SCRIPT"; }
 web_running() { owned_alive "$WEB_PID" "$TAILSCALE_BIN" "--socket=$SOCKET_FILE"; }
+web_requested() {
+  local requested
+  if [ -f "$RUN_DIR/web-wanted" ]; then
+    IFS= read -r requested < "$RUN_DIR/web-wanted" || return 1
+    [ "$requested" = 1 ]
+  else
+    [ "$WEB_AUTOSTART" = true ]
+  fi
+}
 
 set_lifecycle() {
   printf '%s\n' "$1" > "$RUN_DIR/lifecycle.new"

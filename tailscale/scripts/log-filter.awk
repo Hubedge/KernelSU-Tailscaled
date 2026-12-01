@@ -23,7 +23,11 @@ BEGIN {
             size = 0
         }
         print line >> destination
-        close(destination)
+        # A component has one dedicated writer. Keep its file open, with
+        # immediate visibility and no timer; short concurrent log() calls
+        # retain close-per-entry behavior for the shared supervisor log.
+        if (persistent) fflush(destination)
+        else close(destination)
         size += length(line) + 1
     }
 }

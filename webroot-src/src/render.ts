@@ -31,12 +31,12 @@ function addFact(parent: HTMLElement, label: string, value: string): void {
   parent.append(row);
 }
 
-function addComponent(parent: HTMLElement, label: string, state: ComponentState): void {
+function addComponent(parent: HTMLElement, label: string, state: ComponentState | "idle"): void {
   const row = document.createElement("div");
   row.className = "component-row";
   row.dataset.state = state;
   appendText(row, "span", label);
-  appendText(row, "span", state === "running" ? "运行中" : state === "stopped" ? "已停止" : "未知", "component-value");
+  appendText(row, "span", state === "running" ? "运行中" : state === "idle" ? "按需启动" : state === "stopped" ? "已停止" : "未知", "component-value");
   parent.append(row);
 }
 
@@ -147,7 +147,9 @@ export function renderDashboard(root: HTMLElement, status: RuntimeStatus): void 
   addComponent(components, "Supervisor", status.components.supervisor);
   addComponent(components, "tailscaled", status.components.daemon);
   addComponent(components, "数据平面", status.components.dataPlane);
-  addComponent(components, "本地面板", status.components.web);
+  const panelIdle = status.enabled && status.components.daemon === "running" &&
+    status.components.web === "stopped" && !status.webRequested;
+  addComponent(components, "本地面板", panelIdle ? "idle" : status.components.web);
   health.append(components);
   root.append(health);
 

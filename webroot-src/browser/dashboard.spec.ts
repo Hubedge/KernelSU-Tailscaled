@@ -9,7 +9,7 @@ interface Fixture {
   failures: Record<string, string>;
   hanging: string[];
 }
-declare global { interface Window { __kst: Fixture } }
+declare global { interface Window { __kst: Fixture; __kstRecordAction?: (action: string) => Promise<void> } }
 
 async function mockBridge(page: Page, status: unknown) {
   await page.addInitScript(({ status, running }) => {
@@ -20,6 +20,7 @@ async function mockBridge(page: Page, status: unknown) {
       exec(command: string, _options: string, callbackName: string) {
         const action = command.split(" ").at(-1)!;
         fixture.commands.push(action);
+        void window.__kstRecordAction?.(action);
         if (fixture.hanging.includes(action)) return;
         let output = "done";
         if (action === "status-json") output = JSON.stringify(fixture.status);
@@ -36,6 +37,7 @@ async function mockBridge(page: Page, status: unknown) {
           diagnostics: [{ code: "migration-awaiting-enable", severity: "info", message: "Migrated identity is preserved; explicit enable or start is required" }],
         };
         if (action === "apply-staged" || action === "enable") fixture.status = running;
+        if (action === "web-restart") fixture.status = running;
         const error = fixture.failures[action];
         setTimeout(() => {
           const callback = (window as unknown as Record<string, (code: number, stdout: string, stderr: string) => void>)[callbackName];
@@ -145,4 +147,16 @@ test("official panel navigation stays on the fixed loopback address", async ({ p
   await page.route("http://127.0.0.1:8088/**", (route) => route.fulfill({ body: "Official panel fixture", contentType: "text/plain" }));
   await page.locator('[data-action="open-panel"]').click();
   await expect(page).toHaveURL("http://127.0.0.1:8088/");
+});
+
+test("opening an on-demand panel starts web without restarting the VPN", async ({ page }) => {
+  const commands: string[] = [];
+  await page.exposeFunction("__kstRecordAction", (action: string) => { commands.push(action); });
+  await mockBridge(page, { ...running, webRequested: false, components: { ...running.components, web: "stopped" } });
+  await expect(page.locator('[data-lifecycle="running"]')).toBeVisible();
+  await expect(page.locator('[data-state="idle"] .component-value')).toHaveText("按需启动");
+  await page.route("http://127.0.0.1:8088/**", (route) => route.fulfill({ body: "Official panel fixture", contentType: "text/plain" }));
+  await page.locator('[data-action="open-panel"]').click();
+  await expect(page).toHaveURL("http://127.0.0.1:8088/");
+  expect(commands).toEqual(["status-json", "web-restart", "status-json"]);
 });

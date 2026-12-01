@@ -200,7 +200,7 @@ class EngineUpdateTests(unittest.TestCase):
         fakebin = self.root / 'fakebin'
         fakebin.mkdir()
         (fakebin / 'uname').write_text('#!/bin/sh\necho aarch64\n')
-        (fakebin / 'curl').write_text('''#!/usr/bin/python3
+        (fakebin / 'curl').write_text('''#!/usr/bin/env python3
 import os, pathlib, sys, shutil
 args = sys.argv[1:]
 url = next(x for x in args if x.startswith('https://'))

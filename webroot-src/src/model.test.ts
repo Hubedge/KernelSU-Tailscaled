@@ -31,6 +31,12 @@ describe("parseRuntimeStatus", () => {
     });
   });
 
+  it("keeps panel demand compatible with older runtimes and rejects malformed values", () => {
+    expect(parseRuntimeStatus(JSON.stringify(running)).webRequested).toBe(true);
+    expect(parseRuntimeStatus(JSON.stringify({ ...running, webRequested: false })).webRequested).toBe(false);
+    expect(() => parseRuntimeStatus(JSON.stringify({ ...running, webRequested: "false" }))).toThrow();
+  });
+
   it("treats NeedsLogin as a healthy daemon without an identity", () => {
     const model = parseRuntimeStatus(JSON.stringify(needsLogin));
 

@@ -67,7 +67,7 @@ function emit(id,context,    i,k,out,child,allowed,sep) {
                 allowed=(k ~ /^(BackendState|TailscaleIPs|Self|Peer|Health|Version|CurrentTailnet)$/)
                 child=(k=="Self" ? "peer" : k=="Peer" ? "peers" : k=="CurrentTailnet" ? "tailnet" : "leaf")
             } else if(context=="prefs") {
-                allowed=(k ~ /^(Hostname|CorpDNS|RouteAll|ExitNodeIP|ExitNodeID|AdvertiseRoutes|WantRunning|LoggedOut|ShieldsUp|RunSSH|ExitNodeAllowLANAccess)$/); child="leaf"
+                allowed=(k ~ /^(Hostname|CorpDNS|RouteAll|ExitNodeIP|ExitNodeID|AdvertiseRoutes|WantRunning|LoggedOut|ShieldsUp|RunSSH|ExitNodeAllowLANAccess|NetfilterMode)$/); child="leaf"
             } else if(context=="peers") child="peer"
             else if(context=="peer") {allowed=(k ~ /^(ID|DNSName|HostName|TailscaleIPs|Online|OS|CurAddr|Relay|Active|LastSeen|LastHandshake|ExitNode|ExitNodeOption)$/); child="leaf"}
             else if(context=="tailnet") {allowed=(k ~ /^(Name|MagicDNSSuffix|MagicDNSEnabled)$/); child="leaf"}
@@ -101,6 +101,9 @@ END {
         for(peer=first[peers];peer;peer=nextnode[peer]) ips(member(peer,"TailscaleIPs"))
     } else if(action=="hostname") {
         id=member(root,"Hostname"); if(type[id]=="string") print substr(value[id],2,length(value[id])-2)
+    } else if(action=="netfilter-mode") {
+        id=member(root,"NetfilterMode"); if(type[id]!="scalar" || value[id] !~ /^[012]$/) fail()
+        print value[id]
     } else if(action=="warnings") {
         if(value[member(root,"CorpDNS")]=="true") print "dns"
         if(value[member(root,"RouteAll")]=="true") print "routes"

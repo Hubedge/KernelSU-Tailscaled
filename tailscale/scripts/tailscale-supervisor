@@ -8,7 +8,24 @@ unset KST_LOCK_HELD
 exec 8>"$RUN_DIR/supervisor.lock" || exit 1
 flock_command -n 8 || exit 0
 # Component teardown belongs to the controller, including when it holds FD 9.
-trap 'exit 0' TERM INT HUP
+# wait is interruptible in Android mksh/ash; a foreground sleep can defer TERM
+# for the entire idle interval. Reap our own timer when the controller stops us.
+sleeper=
+stop_supervisor() {
+  trap '' TERM INT HUP
+  if [ -n "$sleeper" ]; then
+    kill "$sleeper" 2>/dev/null || true
+    wait "$sleeper" 2>/dev/null || true
+  fi
+  exit 0
+}
+trap stop_supervisor TERM INT HUP
+pause_supervisor() {
+  sleep "$1" 8>&- &
+  sleeper=$!
+  wait "$sleeper"
+  sleeper=
+}
 supervisor_owner=$$
 daemon_cache=
 web_cache=
@@ -23,8 +40,10 @@ healthy_processes() {
   [ "$wanted" = 1 ] || return 1
   cached_owned_alive "$DAEMON_PID" "$TAILSCALED_BIN" "--socket=$SOCKET_FILE" "$daemon_cache" || return 1
   daemon_cache=$OWNED_SNAPSHOT
-  cached_owned_alive "$WEB_PID" "$TAILSCALE_BIN" "--socket=$SOCKET_FILE" "$web_cache" || return 1
-  web_cache=$OWNED_SNAPSHOT
+  if web_requested; then
+    cached_owned_alive "$WEB_PID" "$TAILSCALE_BIN" "--socket=$SOCKET_FILE" "$web_cache" || return 1
+    web_cache=$OWNED_SNAPSHOT
+  fi
   if [ "$MODE" = userspace ]; then
     cached_owned_alive "$TUNNEL_PID" "$TUNNEL_BIN" '' "$tunnel_cache" || return 1
     tunnel_cache=$OWNED_SNAPSHOT
@@ -51,7 +70,7 @@ reconcile() {
       return 1
     fi
     "$KST_SHELL" "$TUNNEL_SCRIPT" start 9>&9 || log WARN 'Userspace helper recovery failed'
-    "$KST_SHELL" "$WEB_SCRIPT" start 9>&9 || log WARN 'Official web panel recovery failed'
+    if web_requested; then "$KST_SHELL" "$WEB_SCRIPT" start 9>&9 || log WARN 'Official web panel recovery failed'; fi
     set_lifecycle running
     return 0
   fi
@@ -60,7 +79,7 @@ reconcile() {
     "$KST_SHELL" "$TUNNEL_SCRIPT" stop 9>&9 || return 1
     "$KST_SHELL" "$TUNNEL_SCRIPT" start 9>&9 || log WARN 'Userspace helper recovery failed'
   fi
-  if ! web_running; then "$KST_SHELL" "$WEB_SCRIPT" start 9>&9 || log WARN 'Official web panel recovery failed'; fi
+  if web_requested && ! web_running; then "$KST_SHELL" "$WEB_SCRIPT" start 9>&9 || log WARN 'Official web panel recovery failed'; fi
   return 11
 }
 
@@ -86,7 +105,7 @@ while :; do
   fi
   if [ "$result" != 11 ] || [ "$now" -ge "$next_summary" ]; then
     bounded 5 sh "$BUNDLE_DIR/scripts/status-summary.sh" >/dev/null 2>&1 || true
-    next_summary=$((now + 60))
+    next_summary=$((now + SUMMARY_INTERVAL))
     # Periodically revalidate cmdline/exe even when a PID has not changed.
     daemon_cache=; web_cache=; tunnel_cache=
   fi
@@ -97,18 +116,18 @@ while :; do
         backoff=1
         [ ! -f "$RUN_DIR/recovery-failure" ] || rm -f "$RUN_DIR/recovery-failure"
       fi
-      sleep "$SUPERVISOR_INTERVAL" 8>&- ;;
+      pause_supervisor "$SUPERVISOR_INTERVAL" ;;
     0)
       healthy_since=$now
       rm -f "$RUN_DIR/recovery-failure"
-      sleep "$backoff" 8>&-
+      pause_supervisor "$backoff"
       backoff=$((backoff * 2))
       [ "$backoff" -le "$RESTART_BACKOFF_MAX" ] || backoff=$RESTART_BACKOFF_MAX ;;
     *)
       healthy_since=$now
       printf 'process-recovery-failed\n' > "$RUN_DIR/recovery-failure"
       log WARN "Runtime recovery failed; retry in ${backoff}s"
-      sleep "$backoff" 8>&-
+      pause_supervisor "$backoff"
       backoff=$((backoff * 2))
       [ "$backoff" -le "$RESTART_BACKOFF_MAX" ] || backoff=$RESTART_BACKOFF_MAX ;;
   esac

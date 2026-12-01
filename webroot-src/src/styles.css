@@ -31,6 +31,7 @@ dd, .component-value { min-width: 0; margin: 0; overflow-wrap: anywhere; text-al
 .component-row[data-state="running"] .component-value { color: #087b58; }
 .component-row[data-state="stopped"] .component-value { color: #a03d32; }
 .component-row[data-state="unknown"] .component-value { color: #936200; }
+.component-row[data-state="idle"] .component-value { color: #637074; }
 .diagnostic, .upstream-health { border-left: 2px solid #bb810f; padding-left: 10px; margin: 12px 0; overflow-wrap: anywhere; }
 .diagnostic[data-severity="error"] { border-color: #b03938; }
 .diagnostic[data-severity="info"] { border-color: #497cac; }
@@ -74,6 +75,7 @@ pre { max-height: 62vh; margin: 20px 0 0; overflow: auto; border: 1px solid #d5d
   button:active { background: #303a3c; }
   pre { border-color: #465356; background: #0e1213; }
   .component-row[data-state="running"] .component-value, .backend-state[data-lifecycle="running"] { color: #55c49a; }
+  .component-row[data-state="idle"] .component-value { color: #a6adb3; }
   .component-row[data-state="unknown"] .component-value, .backend-state[data-lifecycle="degraded"], .backend-state[data-lifecycle="migration-required"], .upstream-health { color: #e0b453; }
   .component-row[data-state="stopped"] .component-value, .backend-state[data-lifecycle="failed"], .notice[role="alert"] { color: #ef9494; }
   .notice { color: #a5c9e8; }

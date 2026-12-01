@@ -1,3 +1,16 @@
+v2.0.6 (unreleased)
+
+- Default Android native netfilter management to off, applied and verified
+  through the official CLI while preserving login and other preferences.
+  Advertising subnet or exit routes requires separately managed forwarding/NAT
+  or explicitly opting into NETFILTER_MODE=on.
+- Start the official web panel on demand and show its idle state neutrally.
+- Check healthy processes every 30 seconds and refresh the summary every five
+  minutes; keep dedicated log files open instead of reopening for every line.
+- Boot and firewall cleanup were verified on Android; ordinary use showed
+  improved idle drain. Active-use improvement remains unquantified. Linux
+  policy-routing/fwmark conflicts are deferred.
+
 v2.0.5
 
 - Fix native Android control/UDP socket routing using the official interface
