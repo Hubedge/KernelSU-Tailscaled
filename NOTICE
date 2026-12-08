@@ -11,4 +11,4 @@ texts are bundled at webroot/licenses/Lucide.txt.
 
 Tailscale and tailscaled binaries are distributed under the BSD 3-Clause
 license by Tailscale Inc and contributors. hev-socks5-tunnel is distributed
-under the BSD 3-Clause license by its respective authors. See LICENSE.
+under the MIT license by hev. See LICENSE.

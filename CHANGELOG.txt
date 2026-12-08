@@ -1,5 +1,7 @@
 v2.0.6 (unreleased)
 
+- Update bundled Tailscale/tailscaled to 1.106.4 and hev-socks5-tunnel to 2.21.0
+  for ARM and ARM64, with verified upstream download and payload hashes.
 - Default Android native netfilter management to off, applied and verified
   through the official CLI while preserving login and other preferences.
   Advertising subnet or exit routes requires separately managed forwarding/NAT

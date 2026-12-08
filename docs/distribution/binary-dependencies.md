@@ -1,23 +1,21 @@
 # Pinned binary dependencies
 
-The source repository stores versions, download URLs, and hashes, rather than
-executables. `files/binaries.json` pins upstream downloads. The existing
+`files/binaries.json` pins upstream versions, download URLs, and hashes.
+The source repository does not store executables.
 `files/manifest.sha256` pins the six final binary payloads and `files/VERSION.txt`.
 Both levels are verified before any release ZIP is written.
 
 ## Provenance
 
-- Tailscale and tailscaled: official **1.104.2** Linux static ARM and ARM64
-  archives from `https://pkgs.tailscale.com/stable/`. Archive hashes are also
-  recorded in [the original provenance record](../releases/v2.0.5-beta.1.md#binary-provenance).
-- hev-socks5-tunnel: upstream [**2.6.8** release](https://github.com/heiher/hev-socks5-tunnel/releases/tag/2.6.8).
+- Tailscale and tailscaled: official Linux static ARM and ARM64 archives from
+  `https://pkgs.tailscale.com/stable/`. Upstream archive checksums are published
+  at each download URL with `.sha256` appended.
+- hev-socks5-tunnel: upstream
+  [GitHub releases](https://github.com/heiher/hev-socks5-tunnel/releases).
+  The releases API publishes SHA-256 digests for each asset.
   The module's `arm` helper is the upstream `hev-socks5-tunnel-linux-arm32` asset;
   its `arm64` helper is `hev-socks5-tunnel-linux-arm64`. The `arm32hf` asset is a
   different binary and is not substituted for `arm32`.
-
-All six pinned executables were compared byte for byte with the binaries tracked
-before this migration. They match the corresponding upstream downloads; no engine
-or helper rebuild or version upgrade is involved.
 
 ## Packaging and offline builds
 
@@ -56,7 +54,3 @@ compares an online build with an offline rebuild for reproducibility.
    binary payload hashes and the version-file hash in `files/manifest.sha256`.
 4. Build all three packages, run `scripts/verify-package.py` for each architecture,
    and compare them with an offline rebuild. Commit the metadata changes only.
-
-Removing binaries from the current tree stops future binary commits; old binaries
-still exist in Git history. Reducing that history requires a separate coordinated
-history rewrite.

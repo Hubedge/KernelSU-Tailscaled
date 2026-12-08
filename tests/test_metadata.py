@@ -7,9 +7,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class MetadataTests(unittest.TestCase):
-    def test_bundled_tailscale_has_standalone_android_support(self):
+    def test_bundled_tailscale_version_matches_dependency_pin(self):
+        dependencies = json.loads((ROOT / 'files/binaries.json').read_text())
         self.assertEqual(
-            'v1.104.2',
+            f"v{dependencies['tailscale']['version']}",
             (ROOT / 'files/VERSION.txt').read_text(encoding='ascii').strip(),
         )
 

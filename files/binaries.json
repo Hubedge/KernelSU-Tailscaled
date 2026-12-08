@@ -1,27 +1,27 @@
 {
   "tailscale": {
-    "version": "1.104.2",
+    "version": "1.106.4",
     "archives": {
       "arm": {
-        "url": "https://pkgs.tailscale.com/stable/tailscale_1.104.2_arm.tgz",
-        "sha256": "b694ff9c67235da98798b9592a0cc900bc9d1613041f77722ec9bf4ce2d215cf"
+        "url": "https://pkgs.tailscale.com/stable/tailscale_1.106.4_arm.tgz",
+        "sha256": "6ecc5b5f00c904fb2d43c4cde328093e7fce112f3b4a844012d455dc4671550a"
       },
       "arm64": {
-        "url": "https://pkgs.tailscale.com/stable/tailscale_1.104.2_arm64.tgz",
-        "sha256": "5776aaa901b5ef1916e66be5bb54b9f481cd399c9c28db123a8cab620efa237b"
+        "url": "https://pkgs.tailscale.com/stable/tailscale_1.106.4_arm64.tgz",
+        "sha256": "60f9338104b1fef6cb1a9bfc2343ada46af245f31ec725851df267b8fa4d987d"
       }
     }
   },
   "hev-socks5-tunnel": {
-    "version": "2.6.8",
+    "version": "2.21.0",
     "binaries": {
       "arm": {
-        "url": "https://github.com/heiher/hev-socks5-tunnel/releases/download/2.6.8/hev-socks5-tunnel-linux-arm32",
-        "sha256": "d5671c228ed6a8ea06da21dffc2e794f0cf0481b6672389b553814f13d9aba77"
+        "url": "https://github.com/heiher/hev-socks5-tunnel/releases/download/2.21.0/hev-socks5-tunnel-linux-arm32",
+        "sha256": "0eef9931bc319dc91e68ce31e30f3be465805a40f1b324ac1deabc22e021f618"
       },
       "arm64": {
-        "url": "https://github.com/heiher/hev-socks5-tunnel/releases/download/2.6.8/hev-socks5-tunnel-linux-arm64",
-        "sha256": "847f6c81851132ef6da874fd50ca82bb6988b88ca0aa1c9b21072d6590451069"
+        "url": "https://github.com/heiher/hev-socks5-tunnel/releases/download/2.21.0/hev-socks5-tunnel-linux-arm64",
+        "sha256": "06d08f6f9f14a7531b929a80db46e7157c7fbf71ea633bee7c6e2592b0af69ca"
       }
     }
   }
