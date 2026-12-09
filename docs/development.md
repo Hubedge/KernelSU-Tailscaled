@@ -77,6 +77,8 @@ The version bump, tagging, publication, and catalog submission steps are in
 [`distribution/release-acceptance.md`](distribution/release-acceptance.md).
 KernelSU catalog metadata lives in `module.yaml`. Its asset pattern selects the
 universal ZIP from releases that also contain architecture-specific packages.
-Package verification checks ZIP limits and source provenance; the publisher
-checks release assets and publication state. Catalog listing and later
-synchronization use this repository's releases directly.
+Catalog metadata stays in the repository and is not included in module ZIPs.
+Package verification checks ZIP limits, payload hashes, and installed bundle
+manifests; the publisher checks build provenance, release assets, and publication
+state. Catalog listing and later synchronization use this repository's releases
+directly.

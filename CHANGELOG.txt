@@ -21,6 +21,8 @@ v2.1.0 (unreleased)
   require separately configured forwarding/NAT or an explicit NETFILTER_MODE=on.
 - Add KernelSU catalog metadata and the catalog-hosted update feed, available
   after listing. Universal, ARM, and ARM64 ZIPs remain available on GitHub.
+- Remove legacy module.json metadata from packages; module.yaml remains the
+  KernelSU catalog metadata source.
 - Retain module, bundled binary, and WebUI dependency license notices.
 
 Known limitation: Android native policy routing can conflict with netd or Mihomo

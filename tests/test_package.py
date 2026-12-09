@@ -60,7 +60,6 @@ def good_entries() -> dict[str, bytes]:
                 b"author=test\n"
                 b"description=test fixture\n"
             ),
-            "module.json": b'{"metamodule":false,"sourceUrl":"https://github.com/Hubedge/Tailscale-KSU"}\n',
             "control.sh": b"#!/system/bin/sh\nexit 0\n",
             "tailscale.sh": b"#!/system/bin/sh\nexit 0\n",
             "scripts/bundle-lib.sh": b"#!/system/bin/sh\nexit 0\n",
@@ -257,16 +256,6 @@ class TestPackageVerifier:
             b"id=tailscale-ksu", b"id=wrong-module"
         )
         self.assert_rejected(entries, "unexpected module id")
-
-    @pytest.mark.parametrize("source", [None, "https://github.com/WayneShao/KernelSU-Tailscaled"])
-    def test_rejects_missing_or_wrong_source_repository(self, source: str | None) -> None:
-        entries = good_entries()
-        entries["module.json"] = (
-            b'{"metamodule":false}\n'
-            if source is None
-            else f'{{"metamodule":false,"sourceUrl":"{source}"}}\n'.encode()
-        )
-        self.assert_rejected(with_bundles(entries), "sourceUrl must identify this source repository")
 
     def test_rejects_missing_webui_entry(self) -> None:
         entries = good_entries()

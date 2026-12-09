@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -21,15 +23,22 @@ class TestMetadata:
         assert props['updateJson'] == 'https://modules.kernelsu.org/api/v1/modules/tailscale-ksu/update.json'
 
     def test_store_metadata_preserves_provenance(self):
-        assert (ROOT / 'module.json').is_file(), 'Store metadata is missing'
-        meta = json.loads((ROOT / 'module.json').read_text())
-        assert not meta['metamodule']
-        assert meta['sourceUrl'] == 'https://github.com/Hubedge/Tailscale-KSU'
+        assert not (ROOT / 'module.json').exists()
+        meta = yaml.safe_load((ROOT / 'module.yaml').read_text())
+        assert meta['schemaVersion'] == 1
+        assert meta['id'] == 'tailscale-ksu'
+        assert meta['metamodule'] is False
+        assert meta['homepage'] == 'https://github.com/Hubedge/Tailscale-KSU'
+        assert meta['support'] == 'https://github.com/Hubedge/Tailscale-KSU/issues'
+        assert meta['license'] == 'BSD-3-Clause'
         assert meta['summary']
-        authors = {author['name'] for author in meta['additionalAuthors']}
-        assert 'ryukora' in authors
-        assert 'ANASFANANI' in authors
-        assert 'WayneShao' in authors
+        authors = {author['name']: author['url'] for author in meta['authors']}
+        assert authors.items() >= {
+            'Hubedge': 'https://github.com/Hubedge',
+            'WayneShao': 'https://github.com/WayneShao',
+            'ryukora': 'https://github.com/ryukora',
+            'ANASFANANI': 'https://github.com/anasfanani',
+        }.items()
 
     def test_predecessor_update_feeds_are_not_republished_for_the_new_id(self):
         assert not (ROOT / 'update.json').exists()

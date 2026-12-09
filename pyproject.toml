@@ -7,6 +7,7 @@ requires-python = ">=3.13"
 dev = [
     "pytest>=8,<10",
     "pytest-xdist>=3,<4",
+    "pyyaml>=6,<7",
 ]
 
 [tool.uv]

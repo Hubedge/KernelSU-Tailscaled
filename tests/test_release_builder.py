@@ -68,7 +68,6 @@ def prepare_dependencies(source: Path, cache: bool = True) -> dict[str, bytes]:
 def make_source(root: Path) -> None:
     files = {
         "module.prop": b"id=tailscale-ksu\nname=Tailscale for KSU\nversion=1.2.3.4\nversionCode=01020304\nauthor=test\ndescription=test\n",
-        "module.json": b'{"metamodule":false,"sourceUrl":"https://github.com/Hubedge/Tailscale-KSU"}\n',
         "control.sh": b"#!/system/bin/sh\nexit 0\n",
         "tailscale.sh": b"#!/system/bin/sh\nexit 0\n",
         "scripts/bundle-lib.sh": b"#!/system/bin/sh\nexit 0\n",
@@ -133,6 +132,9 @@ class TestReleaseBuilder:
         first = temp / "first"
         second = temp / "second"
         make_source(source)
+        # Catalog metadata, including a stale legacy file, stays out of packages.
+        (source / "module.yaml").write_bytes((ROOT / "module.yaml").read_bytes())
+        (source / "module.json").write_text('{"metamodule":false}\n')
         customize_before = (source / "customize.sh").read_bytes()
 
         first_result = build(source, first)
@@ -170,6 +172,8 @@ class TestReleaseBuilder:
             with zipfile.ZipFile(first_zip) as archive:
                 names = set(archive.namelist())
                 assert "META-INF/com/google/android/update-binary" in names
+                assert "module.json" not in names
+                assert "module.yaml" not in names
                 for license_file in ("LICENSE", "NOTICE", "THIRD_PARTY_LICENSES.txt"):
                     assert archive.read(license_file) == (source / license_file).read_bytes()
                 architectures = ("arm", "arm64") if arch == "all" else (arch,)
@@ -190,6 +194,8 @@ class TestReleaseBuilder:
                     assert "tailscale.sh" in manifest
                     assert "scripts/activate-runtime.sh" in manifest
                     assert "bundle.sha256" not in manifest
+                    assert "module.json" not in manifest
+                    assert "module.yaml" not in manifest
                     assert (
                         hashlib.sha256(archive.read("module.prop")).hexdigest()
                         == manifest["module.prop"]

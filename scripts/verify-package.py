@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 import argparse
 import hashlib
-import json
 import re
 import sys
 import zipfile
@@ -16,7 +15,6 @@ REQUIRED_ENTRIES = {
     "META-INF/com/google/android/update-binary",
     "META-INF/com/google/android/updater-script",
     "module.prop",
-    "module.json",
     "control.sh",
     "tailscale.sh",
     "scripts/bundle-lib.sh",
@@ -238,14 +236,6 @@ def verify(archive_path: Path, arch: str) -> None:
         validate_architecture(names, arch)
         validate_manifest(archive, names)
         validate_bundles(archive, names, arch)
-        try:
-            meta = json.loads(archive.read('module.json'))
-            if not isinstance(meta, dict) or meta.get('metamodule') is not False:
-                fail('module.json must declare metamodule=false')
-            if meta.get('sourceUrl') != 'https://github.com/Hubedge/Tailscale-KSU':
-                fail('module.json sourceUrl must identify this source repository')
-        except (ValueError, UnicodeDecodeError) as error:
-            fail(f'invalid module.json: {error}')
 
 
 def main() -> int:

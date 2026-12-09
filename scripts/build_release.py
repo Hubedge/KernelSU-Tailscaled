@@ -12,7 +12,6 @@ from binary_dependencies import binary_payloads
 
 ROOT_FILES = (
     "module.prop",
-    "module.json",
     "control.sh",
     "tailscale.sh",
     "customize.sh",
