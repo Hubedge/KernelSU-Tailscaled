@@ -4,14 +4,13 @@ import os
 import re
 import shutil
 import subprocess
-import tempfile
-import unittest
 import zipfile
 from pathlib import Path
 
+import pytest
+
 from tests import test_release_builder
 from tests.runtime import busybox_for_runtime
-
 
 ROOT = Path(__file__).resolve().parents[1]
 HOOKS = ("control.sh", "action.sh", "service.sh", "uninstall.sh", "module.prop")
@@ -40,15 +39,13 @@ with_control_lock fixture_command "$1"
 '''
 
 
-@unittest.skipUnless(os.name == "posix", "Execute under Linux/WSL for POSIX installer behavior")
-class CompleteInstallTests(unittest.TestCase):
-    def setUp(self):
-        temporary = tempfile.TemporaryDirectory(prefix="kst-complete-install-")
-        self.addCleanup(temporary.cleanup)
-        self.base = Path(temporary.name)
+@pytest.mark.skipif(os.name != "posix", reason="Execute under Linux/WSL for POSIX installer behavior")
+class TestCompleteInstall:
+    @pytest.fixture(autouse=True)
+    def setup_install(self, tmp_path):
+        self.base = tmp_path
         self.source = self.base / "source"
-        self.builder = test_release_builder.ReleaseBuilderTests()
-        self.builder.make_source(self.source)
+        test_release_builder.make_source(self.source)
         for name in ("control.sh", "customize.sh", "service.sh", "action.sh", "uninstall.sh", "module.prop"):
             shutil.copyfile(ROOT / name, self.source / name)
         for name in ("scripts", "tailscale", "webroot"):
@@ -62,8 +59,8 @@ class CompleteInstallTests(unittest.TestCase):
 
     def build(self, name):
         output = self.base / name
-        built = self.builder.build(self.source, output)
-        self.assertEqual(0, built.returncode, built.stdout + built.stderr)
+        built = test_release_builder.build(self.source, output)
+        assert built.returncode == 0, built.stdout + built.stderr
         return next(output.glob("KernelSU-Tailscaled-v*.zip"))
 
     def device(self, name):
@@ -111,7 +108,7 @@ touch "$KST_ACTIVE_DIR/update"
 '''
         result = subprocess.run(["sh", "-c", harness], env=dict(env, ZIPFILE=str(archive)),
                                 capture_output=True, text=True, timeout=30)
-        self.assertEqual(ok, result.returncode == 0, result.stdout + result.stderr)
+        assert ok == (result.returncode == 0), result.stdout + result.stderr
         return result
 
     def presentation(self, env):
@@ -124,35 +121,35 @@ touch "$KST_ACTIVE_DIR/update"
     def assert_usable(self, env):
         active = Path(env["KST_ACTIVE_DIR"])
         current = (Path(env["TS_DIR"]) / "current").resolve()
-        self.assertEqual(Path(env["TS_DIR"]) / "releases", current.parent)
-        self.assertEqual(0o755, active.stat().st_mode & 0o777)
-        self.assertEqual(0o755, (active / "webroot").stat().st_mode & 0o777)
+        assert Path(env["TS_DIR"]) / "releases" == current.parent
+        assert active.stat().st_mode & 0o777 == 0o755
+        assert (active / "webroot").stat().st_mode & 0o777 == 0o755
         if os.geteuid() == 0:
-            self.assertEqual((0, 0), (active.stat().st_uid, active.stat().st_gid))
+            assert (active.stat().st_uid, active.stat().st_gid) == (0, 0)
             for file in active.rglob("*"):
-                self.assertEqual((0, 0), (file.stat().st_uid, file.stat().st_gid))
-        self.assertTrue((Path(env["TS_DIR"]) / "run/fake-running").is_file())
-        self.assertFalse((active / "scripts").exists(), "Manager publication must remain thin")
+                assert (file.stat().st_uid, file.stat().st_gid) == (0, 0)
+        assert (Path(env["TS_DIR"]) / "run/fake-running").is_file()
+        assert not (active / "scripts").exists(), "Manager publication must remain thin"
         hook = Path(env["KST_SERVICE_DIR"]) / "kernelsu-tailscaled.sh"
-        self.assertEqual((current / "scripts/service-entry.sh").read_bytes(), hook.read_bytes())
-        self.assertEqual(0o755, hook.stat().st_mode & 0o777)
+        assert (current / "scripts/service-entry.sh").read_bytes() == hook.read_bytes()
+        assert hook.stat().st_mode & 0o777 == 0o755
         with zipfile.ZipFile(self.archive) as package:
             for name in package.namelist():
                 if name in HOOKS or name.startswith("webroot/"):
-                    self.assertEqual(package.read(name), (active / name).read_bytes(), name)
+                    assert package.read(name) == (active / name).read_bytes(), name
         for name in HOOKS:
-            self.assertEqual(0o644 if name == "module.prop" else 0o755,
-                             (active / name).stat().st_mode & 0o777)
+            expected_mode = 0o644 if name == "module.prop" else 0o755
+            assert (active / name).stat().st_mode & 0o777 == expected_mode
         for file in (active / "webroot").rglob("*"):
-            self.assertEqual(0o755 if file.is_dir() else 0o644, file.stat().st_mode & 0o777)
+            assert (0o755 if file.is_dir() else 0o644) == file.stat().st_mode & 0o777
         status = subprocess.run(["sh", str(active / "control.sh"), "status-json"], env=env,
                                 capture_output=True, text=True, timeout=10)
-        self.assertEqual(0, status.returncode, status.stdout + status.stderr)
-        self.assertEqual(2, json.loads(status.stdout)["schemaVersion"])
+        assert status.returncode == 0, status.stdout + status.stderr
+        assert json.loads(status.stdout)["schemaVersion"] == 2
         action = subprocess.run(["sh", str(active / "action.sh")], env=env,
                                 capture_output=True, text=True, timeout=10)
-        self.assertEqual(0, action.returncode, action.stdout + action.stderr)
-        self.assertFalse((Path(env["TS_DIR"]) / "run/fake-running").exists())
+        assert action.returncode == 0, action.stdout + action.stderr
+        assert not (Path(env["TS_DIR"]) / "run/fake-running").exists()
 
     def test_same_zip_completes_two_independent_fresh_installs(self):
         first = self.device("device-a")
@@ -161,11 +158,13 @@ touch "$KST_ACTIVE_DIR/update"
         for env in (first, second):
             self.install(env)
             self.assert_usable(env)
-            self.assertFalse((Path(env["MODPATH"]) / "customize.sh").exists())
-        self.assertEqual(self.presentation(first), self.presentation(second))
-        self.assertEqual((Path(first["TS_DIR"]) / "current").resolve().name,
-                         (Path(second["TS_DIR"]) / "current").resolve().name)
-        self.assertEqual(archive_hash, hashlib.sha256(self.archive.read_bytes()).hexdigest())
+            assert not (Path(env["MODPATH"]) / "customize.sh").exists()
+        assert self.presentation(first) == self.presentation(second)
+        assert (
+            (Path(first["TS_DIR"]) / "current").resolve().name
+            == (Path(second["TS_DIR"]) / "current").resolve().name
+        )
+        assert archive_hash == hashlib.sha256(self.archive.read_bytes()).hexdigest()
 
     def test_reinstall_starts_identical_generation_and_preserves_identity_config(self):
         env = self.device("existing")
@@ -187,40 +186,39 @@ touch "$KST_ACTIVE_DIR/update"
         (active / "disable").touch()
         (active / "remove").touch()
         self.install(env)
-        self.assertEqual(before, (state / "current").resolve())
-        self.assertTrue((state / "run/fake-running").exists())
-        self.assertEqual(identity, (state / "tailscaled.state").read_bytes())
-        self.assertEqual(config, (state / "config/module.conf").read_bytes())
-        self.assertFalse((state / "migration-awaiting-enable").exists())
-        self.assertFalse((active / "disable").exists())
-        self.assertFalse((active / "remove").exists())
-        self.assertFalse((active / "webroot/obsolete.js").exists())
+        assert before == (state / "current").resolve()
+        assert (state / "run/fake-running").exists()
+        assert identity == (state / "tailscaled.state").read_bytes()
+        assert config == (state / "config/module.conf").read_bytes()
+        assert not (state / "migration-awaiting-enable").exists()
+        assert not (active / "disable").exists()
+        assert not (active / "remove").exists()
+        assert not (active / "webroot/obsolete.js").exists()
 
-    def test_legacy_identity_and_pending_migration_install_ui_without_legacy_commands(self):
-        for blocked in ("legacy", "pending"):
-            with self.subTest(blocked=blocked):
-                env = self.device(blocked)
-                legacy = Path(env["KST_LEGACY_DIR"])
-                legacy.mkdir()
-                old = Path(env["KST_LEGACY_MODULE"])
-                old.mkdir()
-                (old / "control.sh").write_text('#!/bin/sh\ntouch "$TRACE.legacy"\n')
-                original = b'{"fixture":"legacy-identity"}\n'
-                if blocked == "legacy":
-                    (legacy / "tailscaled.state").write_bytes(original)
-                else:
-                    (Path(env["TS_DIR"]) / "migration.pending").mkdir(parents=True)
-                self.install(env)
-                state = Path(env["TS_DIR"])
-                self.assertTrue((state / "current").is_symlink())
-                self.assertTrue((Path(env["KST_ACTIVE_DIR"]) / "webroot/index.html").is_file())
-                self.assertFalse((state / "run/fake-running").exists())
-                self.assertFalse((state / "tailscaled.state").exists())
-                self.assertFalse(Path(env["TRACE"] + ".legacy").exists())
-                self.assertFalse((old / "disable").exists())
-                self.assertFalse((old / "remove").exists())
-                if blocked == "legacy":
-                    self.assertEqual(original, (legacy / "tailscaled.state").read_bytes())
+    @pytest.mark.parametrize("blocked", ["legacy", "pending"])
+    def test_legacy_identity_and_pending_migration_install_ui_without_legacy_commands(self, blocked):
+        env = self.device(blocked)
+        legacy = Path(env["KST_LEGACY_DIR"])
+        legacy.mkdir()
+        old = Path(env["KST_LEGACY_MODULE"])
+        old.mkdir()
+        (old / "control.sh").write_text('#!/bin/sh\ntouch "$TRACE.legacy"\n')
+        original = b'{"fixture":"legacy-identity"}\n'
+        if blocked == "legacy":
+            (legacy / "tailscaled.state").write_bytes(original)
+        else:
+            (Path(env["TS_DIR"]) / "migration.pending").mkdir(parents=True)
+        self.install(env)
+        state = Path(env["TS_DIR"])
+        assert (state / "current").is_symlink()
+        assert (Path(env["KST_ACTIVE_DIR"]) / "webroot/index.html").is_file()
+        assert not (state / "run/fake-running").exists()
+        assert not (state / "tailscaled.state").exists()
+        assert not Path(env["TRACE"] + ".legacy").exists()
+        assert not (old / "disable").exists()
+        assert not (old / "remove").exists()
+        if blocked == "legacy":
+            assert original == (legacy / "tailscaled.state").read_bytes()
 
     def test_tampered_zip_preserves_active_presentation_and_runtime(self):
         env = self.device("tamper")
@@ -236,9 +234,9 @@ touch "$KST_ACTIVE_DIR/update"
                     data += b"tampered"
                 target.writestr(info, data)
         self.install(env, tampered, ok=False)
-        self.assertEqual(before, self.presentation(env))
-        self.assertEqual(current, (Path(env["TS_DIR"]) / "current").resolve())
-        self.assertEqual(trace, Path(env["TRACE"]).read_bytes())
+        assert before == self.presentation(env)
+        assert current == (Path(env["TS_DIR"]) / "current").resolve()
+        assert trace == Path(env["TRACE"]).read_bytes()
 
     def test_webroot_prepare_failure_preserves_active_presentation_and_runtime(self):
         env = self.device("copy-failure")
@@ -249,8 +247,8 @@ touch "$KST_ACTIVE_DIR/update"
         command.write_text('#!/bin/sh\ncase "$*" in *webroot*) exit 47;; esac\nexec /bin/cp "$@"\n')
         command.chmod(0o755)
         self.install(env, ok=False)
-        self.assertEqual(before, self.presentation(env))
-        self.assertEqual(trace, Path(env["TRACE"]).read_bytes())
+        assert before == self.presentation(env)
+        assert trace == Path(env["TRACE"]).read_bytes()
 
     def test_foreign_general_script_blocks_install_before_runtime_changes(self):
         env = self.device("foreign-hook")
@@ -260,9 +258,9 @@ touch "$KST_ACTIVE_DIR/update"
         hook = Path(env["KST_SERVICE_DIR"]) / "kernelsu-tailscaled.sh"
         hook.write_text("#!/bin/sh\n# independently owned\n")
         self.install(env, ok=False)
-        self.assertEqual(before, self.presentation(env))
-        self.assertEqual(trace, Path(env["TRACE"]).read_bytes())
-        self.assertEqual("#!/bin/sh\n# independently owned\n", hook.read_text())
+        assert before == self.presentation(env)
+        assert trace == Path(env["TRACE"]).read_bytes()
+        assert hook.read_text() == "#!/bin/sh\n# independently owned\n"
 
     def test_same_engine_failed_start_restores_runtime_and_preserves_presentation(self):
         env = self.device("rollback")
@@ -278,12 +276,12 @@ touch "$KST_ACTIVE_DIR/update"
         service.write_text(SERVICE.replace('[ ! -f "$BUNDLE_DIR/fail-start" ] || return 42', 'return 42'))
         update = self.build("failed-update")
         self.install(env, update, ok=False)
-        self.assertEqual(current, (state / "current").resolve())
-        self.assertEqual(before, self.presentation(env))
-        self.assertTrue((state / "run/fake-running").is_file())
-        self.assertTrue((state / "run/activation-failure").is_file())
+        assert current == (state / "current").resolve()
+        assert before == self.presentation(env)
+        assert (state / "run/fake-running").is_file()
+        assert (state / "run/activation-failure").is_file()
 
-    @unittest.skipUnless(shutil.which("mksh") and shutil.which("busybox"), "Requires mksh and BusyBox")
+    @pytest.mark.skipif(not (shutil.which("mksh") and shutil.which("busybox")), reason="Requires mksh and BusyBox")
     def test_complete_install_under_mksh_and_busybox_preserves_control_lock(self):
         env = self.device("android-shell")
         commands = Path(env["KST_ACTIVE_DIR"]).parents[1] / "commands"
@@ -291,7 +289,3 @@ touch "$KST_ACTIVE_DIR/update"
         env["KST_BUSYBOX"] = busybox_for_runtime(commands / "busybox")
         self.install(env)
         self.assert_usable(env)
-
-
-if __name__ == "__main__":
-    unittest.main()

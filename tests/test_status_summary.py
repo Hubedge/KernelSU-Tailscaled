@@ -2,23 +2,29 @@ import os
 import shutil
 import socket
 import subprocess
-import tempfile
 import time
-import unittest
 from pathlib import Path
 
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@unittest.skipUnless(os.name == 'posix', 'POSIX shell required')
-class StatusSummaryTests(unittest.TestCase):
-    shell = ['sh']
-
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(prefix='kst-summary-')
-        self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
+@pytest.mark.skipif(os.name != 'posix', reason='POSIX shell required')
+class TestStatusSummary:
+    @pytest.fixture(
+        autouse=True,
+        params=[
+            pytest.param(['sh'], id="host"),
+            pytest.param([shutil.which('mksh') or 'mksh'], id="mksh",
+                         marks=pytest.mark.skipif(not shutil.which('mksh'), reason="Android mksh compatibility required")),
+            pytest.param([shutil.which('busybox') or 'busybox', 'sh'], id="busybox",
+                         marks=pytest.mark.skipif(not shutil.which('busybox'), reason="BusyBox ash compatibility required")),
+        ],
+    )
+    def setup_summary(self, tmp_path, request):
+        self.shell = request.param
+        self.root = tmp_path
         self.mod = self.root / 'module'
         self.state = self.root / 'state'
         self.bundle = self.root / 'bundle'
@@ -44,59 +50,49 @@ class StatusSummaryTests(unittest.TestCase):
     def summary(self):
         result = subprocess.run([*self.shell, str(ROOT / 'scripts/status-summary.sh')],
                                 env=self.env, capture_output=True, text=True, timeout=5)
-        self.assertEqual(0, result.returncode, result.stderr)
+        assert result.returncode == 0, result.stderr
         return self.prop.read_text()
 
     def test_unchanged_status_keeps_file_and_last_change_timestamp(self):
         first = self.summary()
         stat = self.prop.stat()
         (self.state / 'clock').write_text('12:30\n')
-        self.assertEqual(first, self.summary())
-        self.assertEqual(stat.st_ino, self.prop.stat().st_ino)
-        self.assertEqual(stat.st_mtime_ns, self.prop.stat().st_mtime_ns)
-        self.assertEqual([], list(self.mod.glob('*.tmp.*')))
-        self.assertIn('[12:00 | service is running]', first)
-        self.assertIn('custom=keep\n', first)
+        assert first == self.summary()
+        assert stat.st_ino == self.prop.stat().st_ino
+        assert stat.st_mtime_ns == self.prop.stat().st_mtime_ns
+        assert list(self.mod.glob('*.tmp.*')) == []
+        assert '[12:00 | service is running]' in first
+        assert 'custom=keep\n' in first
 
     def test_lifecycle_ip_and_update_changes_refresh_description(self):
         self.summary()
         (self.state / 'clock').write_text('12:30\n')
         (self.state / 'run/lifecycle').write_text('failed\n')
-        self.assertIn('[12:30 | service failed]', self.summary())
+        assert '[12:30 | service failed]' in self.summary()
         (self.state / 'ip').write_text('100.100.1.2\n')
-        self.assertIn('100.100.1.2', self.summary())
+        assert '100.100.1.2' in self.summary()
         staged = Path(self.env['KST_STAGED_DIR'])
         staged.mkdir()
         (staged / 'module.prop').write_text('version=next\n')
-        self.assertIn('update pending reboot: next', self.summary())
+        assert 'update pending reboot: next' in self.summary()
         with socket.socket(socket.AF_UNIX) as sock:
             sock.bind(str(self.state / 'run/tailscaled.sock'))
-            self.assertIn('UI ready', self.summary())
+            assert 'UI ready' in self.summary()
 
     def test_hung_cli_is_bounded_and_falls_back(self):
         (self.bundle / 'bin/tailscale').write_text('#!/bin/sh\nexec sleep 30\n')
         start = time.monotonic()
-        self.assertIn('not ready', self.summary())
-        self.assertLess(time.monotonic() - start, 3)
+        assert 'not ready' in self.summary()
+        assert time.monotonic() - start < 3
 
-    @unittest.skipUnless(shutil.which('busybox'), 'BusyBox timeout required')
+    @pytest.mark.skipif(not shutil.which('busybox'), reason='BusyBox timeout required')
     def test_busybox_timeout_bounds_summary(self):
         self.env['KST_BUSYBOX'] = shutil.which('busybox')
         (self.bundle / 'bin/tailscale').write_text('#!/bin/sh\nexec sleep 30\n')
         start = time.monotonic()
-        self.assertIn('not ready', self.summary())
-        self.assertLess(time.monotonic() - start, 3)
+        assert 'not ready' in self.summary()
+        assert time.monotonic() - start < 3
 
     def test_failed_cli_does_not_publish_its_stdout_as_an_ip(self):
         (self.bundle / 'bin/tailscale').write_text('#!/bin/sh\necho 100.1.2.3\nexit 1\n')
-        self.assertIn('not ready', self.summary())
-
-
-@unittest.skipUnless(shutil.which('mksh'), 'Android mksh compatibility required')
-class MkshStatusSummaryTests(StatusSummaryTests):
-    shell = [shutil.which('mksh') or 'mksh']
-
-
-@unittest.skipUnless(shutil.which('busybox'), 'BusyBox ash compatibility required')
-class BusyboxStatusSummaryTests(StatusSummaryTests):
-    shell = [shutil.which('busybox') or 'busybox', 'sh']
+        assert 'not ready' in self.summary()

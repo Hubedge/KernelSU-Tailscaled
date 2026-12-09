@@ -7,7 +7,9 @@ files/tailscaled-*
 files/hev-socks5-tunnel-*
 dist/
 __pycache__/
+.pytest_cache/
 *.py[cod]
 webroot-src/node_modules/
 webroot-src/dist/
+.venv/
 *.zip

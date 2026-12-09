@@ -1,12 +1,11 @@
 import hashlib
 import subprocess
 import sys
-import tempfile
-import unittest
 import warnings
 import zipfile
 from pathlib import Path
 
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 VERIFIER = ROOT / "scripts" / "verify-package.py"
@@ -23,16 +22,25 @@ def with_manifest(entries: dict[str, bytes]) -> dict[str, bytes]:
 
 
 def with_bundles(entries: dict[str, bytes]) -> dict[str, bytes]:
-    result = {name: data for name, data in entries.items() if not name.startswith("files/bundle-") and name != "files/manifest.sha256"}
+    result = {
+        name: data
+        for name, data in entries.items()
+        if not name.startswith("files/bundle-") and name != "files/manifest.sha256"
+    }
     for arch in ("arm", "arm64"):
         if f"files/tailscale-{arch}" not in result:
             continue
-        installed = {name: data for name, data in result.items() if not name.startswith(("META-INF/", "files/")) and name != "customize.sh"}
+        installed = {
+            name: data
+            for name, data in result.items()
+            if not name.startswith(("META-INF/", "files/")) and name != "customize.sh"
+        }
         installed["engine-version"] = result["files/VERSION.txt"]
         for binary in ("tailscale", "tailscaled"):
             installed[f"bin/{binary}"] = result[f"files/{binary}-{arch}"]
         result[f"files/bundle-{arch}.sha256"] = "".join(
-            f"{hashlib.sha256(installed[name]).hexdigest()}  {name}\n" for name in sorted(installed)
+            f"{hashlib.sha256(installed[name]).hexdigest()}  {name}\n"
+            for name in sorted(installed)
         ).encode()
     return with_manifest(result)
 
@@ -88,7 +96,14 @@ def write_zip(path: Path, entries: dict[str, bytes]) -> None:
         for name, content in entries.items():
             info = zipfile.ZipInfo(name)
             info.create_system = 3
-            mode = 0o755 if name in executable or name == "control.sh" or name.startswith("scripts/") or name.startswith("files/tailscale") else 0o644
+            mode = (
+                0o755
+                if name in executable
+                or name == "control.sh"
+                or name.startswith("scripts/")
+                or name.startswith("files/tailscale")
+                else 0o644
+            )
             info.external_attr = (0o100000 | mode) << 16
             archive.writestr(info, content)
 
@@ -102,8 +117,14 @@ def entries_for_arch(arch: str) -> dict[str, bytes]:
     return with_bundles(entries)
 
 
-class PackageVerifierTests(unittest.TestCase):
-    def run_verifier(self, archive: Path, arch: str = "all") -> subprocess.CompletedProcess[str]:
+class TestPackageVerifier:
+    @pytest.fixture(autouse=True)
+    def package_path(self, tmp_path):
+        self.root = tmp_path
+
+    def run_verifier(
+        self, archive: Path, arch: str = "all"
+    ) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             [sys.executable, str(VERIFIER), "--zip", str(archive), "--arch", arch],
             cwd=ROOT,
@@ -112,14 +133,13 @@ class PackageVerifierTests(unittest.TestCase):
         )
 
     def test_accepts_valid_full_package(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            archive = Path(temp_dir) / "module.zip"
-            write_zip(archive, good_entries())
+        archive = self.root / "module.zip"
+        write_zip(archive, good_entries())
 
-            result = self.run_verifier(archive)
+        result = self.run_verifier(archive)
 
-            self.assertEqual(0, result.returncode, result.stderr)
-            self.assertEqual(f"OK: {archive} (all)\n", result.stdout)
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == f"OK: {archive} (all)\n"
 
     def assert_rejected(
         self,
@@ -127,14 +147,13 @@ class PackageVerifierTests(unittest.TestCase):
         expected_error: str,
         arch: str = "all",
     ) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            archive = Path(temp_dir) / "module.zip"
-            write_zip(archive, entries)
+        archive = self.root / "module.zip"
+        write_zip(archive, entries)
 
-            result = self.run_verifier(archive, arch)
+        result = self.run_verifier(archive, arch)
 
-            self.assertNotEqual(0, result.returncode, result.stdout)
-            self.assertIn(expected_error, result.stderr)
+        assert result.returncode != 0, result.stdout
+        assert expected_error in result.stderr
 
     def test_rejects_parent_path(self) -> None:
         entries = good_entries()
@@ -142,34 +161,32 @@ class PackageVerifierTests(unittest.TestCase):
         self.assert_rejected(entries, "unsafe ZIP path")
 
     def test_rejects_backslash_path(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            archive_path = Path(temp_dir) / "module.zip"
-            entries = good_entries()
-            entries["webroot/escape.js"] = b"bad"
-            write_zip(archive_path, entries)
-            raw = archive_path.read_bytes().replace(
-                b"webroot/escape.js", b"webroot\\escape.js"
-            )
-            archive_path.write_bytes(raw)
+        archive_path = self.root / "module.zip"
+        entries = good_entries()
+        entries["webroot/escape.js"] = b"bad"
+        write_zip(archive_path, entries)
+        raw = archive_path.read_bytes().replace(
+            b"webroot/escape.js", b"webroot\\escape.js"
+        )
+        archive_path.write_bytes(raw)
 
-            result = self.run_verifier(archive_path)
+        result = self.run_verifier(archive_path)
 
-            self.assertNotEqual(0, result.returncode, result.stdout)
-            self.assertIn("unsafe ZIP path", result.stderr)
+        assert result.returncode != 0, result.stdout
+        assert "unsafe ZIP path" in result.stderr
 
     def test_rejects_duplicate_entry(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            archive_path = Path(temp_dir) / "module.zip"
-            write_zip(archive_path, good_entries())
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore", UserWarning)
-                with zipfile.ZipFile(archive_path, "a") as archive:
-                    archive.writestr("module.prop", b"id=other\n")
+        archive_path = self.root / "module.zip"
+        write_zip(archive_path, good_entries())
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            with zipfile.ZipFile(archive_path, "a") as archive:
+                archive.writestr("module.prop", b"id=other\n")
 
-            result = self.run_verifier(archive_path)
+        result = self.run_verifier(archive_path)
 
-            self.assertNotEqual(0, result.returncode, result.stdout)
-            self.assertIn("duplicate ZIP entry", result.stderr)
+        assert result.returncode != 0, result.stdout
+        assert "duplicate ZIP entry" in result.stderr
 
     def test_rejects_missing_module_metadata(self) -> None:
         entries = good_entries()
@@ -199,7 +216,9 @@ class PackageVerifierTests(unittest.TestCase):
     def test_rejects_missing_webui_license(self) -> None:
         entries = good_entries()
         entries.pop("webroot/licenses/Lucide.txt")
-        self.assert_rejected(entries, "missing required entry: webroot/licenses/Lucide.txt")
+        self.assert_rejected(
+            entries, "missing required entry: webroot/licenses/Lucide.txt"
+        )
 
     def test_rejects_crlf_shell_script(self) -> None:
         entries = good_entries()
@@ -208,24 +227,28 @@ class PackageVerifierTests(unittest.TestCase):
 
     def test_rejects_non_executable_shell_script(self) -> None:
         entries = good_entries()
-        with tempfile.TemporaryDirectory() as temp_dir:
-            archive_path = Path(temp_dir) / "module.zip"
-            write_zip(archive_path, entries)
-            rewritten = Path(temp_dir) / "rewritten.zip"
-            with zipfile.ZipFile(archive_path) as source, zipfile.ZipFile(rewritten, "w") as target:
-                for source_info in source.infolist():
-                    info = zipfile.ZipInfo(source_info.filename)
-                    info.create_system = 3
-                    mode = 0o644 if source_info.filename == "service.sh" else (
-                        source_info.external_attr >> 16
-                    ) & 0o7777
-                    info.external_attr = (0o100000 | mode) << 16
-                    target.writestr(info, source.read(source_info))
+        archive_path = self.root / "module.zip"
+        write_zip(archive_path, entries)
+        rewritten = self.root / "rewritten.zip"
+        with (
+            zipfile.ZipFile(archive_path) as source,
+            zipfile.ZipFile(rewritten, "w") as target,
+        ):
+            for source_info in source.infolist():
+                info = zipfile.ZipInfo(source_info.filename)
+                info.create_system = 3
+                mode = (
+                    0o644
+                    if source_info.filename == "service.sh"
+                    else (source_info.external_attr >> 16) & 0o7777
+                )
+                info.external_attr = (0o100000 | mode) << 16
+                target.writestr(info, source.read(source_info))
 
-            result = self.run_verifier(rewritten)
+        result = self.run_verifier(rewritten)
 
-            self.assertNotEqual(0, result.returncode, result.stdout)
-            self.assertIn("entry is not executable: service.sh", result.stderr)
+        assert result.returncode != 0, result.stdout
+        assert "entry is not executable: service.sh" in result.stderr
 
     def test_rejects_missing_manifest(self) -> None:
         entries = good_entries()
@@ -259,13 +282,12 @@ class PackageVerifierTests(unittest.TestCase):
         )
 
     def test_accepts_matching_architecture_package(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            archive = Path(temp_dir) / "module-arm64.zip"
-            write_zip(archive, entries_for_arch("arm64"))
+        archive = self.root / "module-arm64.zip"
+        write_zip(archive, entries_for_arch("arm64"))
 
-            result = self.run_verifier(archive, "arm64")
+        result = self.run_verifier(archive, "arm64")
 
-            self.assertEqual(0, result.returncode, result.stderr)
+        assert result.returncode == 0, result.stderr
 
     def test_rejects_other_architecture_in_specific_package(self) -> None:
         self.assert_rejected(
@@ -273,7 +295,3 @@ class PackageVerifierTests(unittest.TestCase):
             "unexpected architecture payload: arm",
             arch="arm64",
         )
-
-
-if __name__ == "__main__":
-    unittest.main()

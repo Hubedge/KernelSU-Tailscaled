@@ -3,20 +3,19 @@ import os
 import shutil
 import socket
 import subprocess
-import tempfile
-import unittest
 from pathlib import Path
 
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "hot-finalize.sh"
 
 
-@unittest.skipUnless(shutil.which("sh"), "POSIX shell required")
-class HotFinalizeTests(unittest.TestCase):
-    def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        root = Path(self.temp.name)
+@pytest.mark.skipif(not shutil.which("sh"), reason="POSIX shell required")
+class TestHotFinalize:
+    @pytest.fixture(autouse=True)
+    def setup_finalize(self, tmp_path):
+        root = tmp_path
         self.mod = root / "modules/kernelsu-tailscaled"
         self.state = root / "state"
         self.current = self.state / "releases/current"
@@ -41,9 +40,10 @@ class HotFinalizeTests(unittest.TestCase):
         self.sock = socket.socket(socket.AF_UNIX)
         self.sock.bind(str(self.state / "run/tailscaled.sock"))
 
-    def tearDown(self):
-        self.sock.close()
-        self.temp.cleanup()
+        try:
+            yield
+        finally:
+            self.sock.close()
 
     def run_finalize(self):
         env = os.environ | {
@@ -53,22 +53,18 @@ class HotFinalizeTests(unittest.TestCase):
         return subprocess.run(["sh", str(SCRIPT)], env=env, capture_output=True, text=True)
 
     def test_matching_healthy_hot_install_clears_pending_update(self):
-        self.assertEqual(0, self.run_finalize().returncode)
-        self.assertFalse((self.mod / "update").exists())
-        self.assertFalse(self.staged.exists())
+        assert self.run_finalize().returncode == 0
+        assert not (self.mod / "update").exists()
+        assert not self.staged.exists()
 
     def test_mismatched_manager_view_preserves_pending_update(self):
         (self.mod / "webroot/index.html").write_text("different")
-        self.assertEqual(0, self.run_finalize().returncode)
-        self.assertTrue((self.mod / "update").exists())
-        self.assertTrue(self.staged.exists())
+        assert self.run_finalize().returncode == 0
+        assert (self.mod / "update").exists()
+        assert self.staged.exists()
 
     def test_unhealthy_runtime_preserves_pending_update(self):
         (self.state / "run/lifecycle").write_text("failed\n")
-        self.assertEqual(0, self.run_finalize().returncode)
-        self.assertTrue((self.mod / "update").exists())
-        self.assertTrue(self.staged.exists())
-
-
-if __name__ == "__main__":
-    unittest.main()
+        assert self.run_finalize().returncode == 0
+        assert (self.mod / "update").exists()
+        assert self.staged.exists()

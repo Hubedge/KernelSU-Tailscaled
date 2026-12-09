@@ -1,21 +1,20 @@
-import os
 import hashlib
 import io
-import tarfile
-import shutil
+import os
 import subprocess
-import tempfile
-import unittest
+import tarfile
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@unittest.skipUnless(os.name == 'posix', 'POSIX shell required')
-class EngineUpdateTests(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self.tmp.name)
+@pytest.mark.skipif(os.name != 'posix', reason='POSIX shell required')
+class TestEngineUpdate:
+    @pytest.fixture(autouse=True)
+    def setup_engine(self, tmp_path):
+        self.root = tmp_path
         self.bundle = self.root / 'bundle'
         self.state = self.root / 'state'
         self.bundle.mkdir()
@@ -24,9 +23,6 @@ class EngineUpdateTests(unittest.TestCase):
         (self.bundle / 'bin').mkdir()
         self.env = dict(os.environ, BUNDLE_DIR=str(self.bundle), TS_DIR=str(self.state))
 
-    def tearDown(self):
-        self.tmp.cleanup()
-
     def run_shell(self, code):
         library = ROOT / 'tailscale/scripts/engine-lib.sh'
         return subprocess.run(['sh', '-c', f'. "{library}"; ' + code],
@@ -34,8 +30,8 @@ class EngineUpdateTests(unittest.TestCase):
 
     def test_bundled_engine_is_default(self):
         result = self.run_shell('engine_select; printf "%s" "$ENGINE_DIR"')
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout, str(self.bundle))
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == str(self.bundle)
 
     def test_selected_verified_engine_is_preserved_across_module_upgrade(self):
         engine = self.state / 'engines' / '1.106.0-arm64'
@@ -43,23 +39,26 @@ class EngineUpdateTests(unittest.TestCase):
         (engine / 'engine-version').write_text('1.106.0\n')
         (self.state / 'engine-current').symlink_to(engine)
         result = self.run_shell('engine_select; printf "%s" "$ENGINE_DIR"')
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout, str(engine))
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == str(engine)
         (self.bundle / 'engine-version').write_text('1.108.0\n')
-        self.assertEqual(self.run_shell('engine_select; printf "%s" "$ENGINE_DIR"').stdout,
-                         str(self.bundle))
+        assert (
+            self.run_shell('engine_select; printf "%s" "$ENGINE_DIR"').stdout
+            == str(self.bundle)
+        )
 
     def test_external_engine_pointer_is_rejected(self):
         (self.state / 'engine-current').symlink_to(self.bundle)
         result = self.run_shell('engine_select')
-        self.assertNotEqual(result.returncode, 0)
+        assert result.returncode != 0
 
-    def test_version_validation_rejects_shell_and_path_syntax(self):
-        for version in ('1.2.3/../../x', '1.2.3;id', '1.2', 'latest', '1.2.3-beta'):
-            with self.subTest(version=version):
-                result = self.run_shell(f"engine_valid_version '{version}'")
-                self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(self.run_shell("engine_valid_version '1.104.2'").returncode, 0)
+    @pytest.mark.parametrize("version", ['1.2.3/../../x', '1.2.3;id', '1.2', 'latest', '1.2.3-beta'])
+    def test_version_validation_rejects_shell_and_path_syntax(self, version):
+        result = self.run_shell(f"engine_valid_version '{version}'")
+        assert result.returncode != 0
+
+    def test_version_validation_accepts_release_version(self):
+        assert self.run_shell("engine_valid_version '1.104.2'").returncode == 0
 
     def test_checksum_verification_detects_tampered_engine(self):
         for name in ('tailscale', 'tailscaled'):
@@ -68,9 +67,9 @@ class EngineUpdateTests(unittest.TestCase):
         (self.bundle / 'engine.sha256').write_text(''.join(
             f'{hashlib.sha256((self.bundle / name).read_bytes()).hexdigest()}  {name}\n'
             for name in names))
-        self.assertEqual(self.run_shell('engine_verify "$BUNDLE_DIR"').returncode, 0)
+        assert self.run_shell('engine_verify "$BUNDLE_DIR"').returncode == 0
         (self.bundle / 'bin/tailscaled').write_bytes(b'tampered')
-        self.assertNotEqual(self.run_shell('engine_verify "$BUNDLE_DIR"').returncode, 0)
+        assert self.run_shell('engine_verify "$BUNDLE_DIR"').returncode != 0
 
     def prepare_transaction(self):
         engine = self.state / 'engines' / '1.106.0-arm64'
@@ -113,20 +112,20 @@ class EngineUpdateTests(unittest.TestCase):
     def test_failed_activation_restores_identity_and_previous_selection(self):
         self.prepare_transaction()
         result = self.transaction(fail=True)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertFalse((self.state / 'engine-current').exists())
-        self.assertEqual((self.state / 'tailscaled.state').read_text(), 'original identity')
-        self.assertFalse((self.state / 'engine-transaction').exists())
-        self.assertEqual((self.state / 'calls').read_text().splitlines(), ['stop', 'start', 'stop', 'start'])
+        assert result.returncode != 0
+        assert not (self.state / 'engine-current').exists()
+        assert (self.state / 'tailscaled.state').read_text() == 'original identity'
+        assert not (self.state / 'engine-transaction').exists()
+        assert (self.state / 'calls').read_text().splitlines() == ['stop', 'start', 'stop', 'start']
 
     def test_stopped_service_stays_stopped_after_engine_selection(self):
         engine = self.prepare_transaction()
         (self.state / 'run/wanted').write_text('0\n')
         result = self.transaction()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((self.state / 'engine-current').resolve(), engine)
-        self.assertEqual((self.state / 'calls').read_text().splitlines(), ['stop'])
-        self.assertEqual((self.state / 'tailscaled.state').read_text(), 'original identity')
+        assert result.returncode == 0, result.stderr
+        assert (self.state / 'engine-current').resolve() == engine
+        assert (self.state / 'calls').read_text().splitlines() == ['stop']
+        assert (self.state / 'tailscaled.state').read_text() == 'original identity'
 
     def test_interrupted_transaction_restores_saved_state(self):
         engine = self.prepare_transaction()
@@ -139,9 +138,9 @@ class EngineUpdateTests(unittest.TestCase):
         (journal / 'tailscaled.state').write_text('saved identity')
         (self.state / 'engine-current').symlink_to(engine)
         result = self.transaction('engine_recover')
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((self.state / 'tailscaled.state').read_text(), 'saved identity')
-        self.assertFalse((self.state / 'engine-current').exists())
+        assert result.returncode == 0, result.stderr
+        assert (self.state / 'tailscaled.state').read_text() == 'saved identity'
+        assert not (self.state / 'engine-current').exists()
 
     def test_interrupted_recovery_respects_later_disable(self):
         engine = self.prepare_transaction()
@@ -151,23 +150,23 @@ class EngineUpdateTests(unittest.TestCase):
         (journal / 'wanted').write_text('1\n')
         (self.state / 'engine-current').symlink_to(engine)
         result = self.transaction('engine_recover', disabled=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((self.state / 'calls').read_text().splitlines(), ['stop'])
-        self.assertFalse(journal.exists())
+        assert result.returncode == 0, result.stderr
+        assert (self.state / 'calls').read_text().splitlines() == ['stop']
+        assert not journal.exists()
 
     def test_inert_partial_cleanup_is_not_treated_as_rollback(self):
         self.prepare_transaction()
         (self.state / '.engine-completed.123').mkdir()
         result = self.transaction('engine_recover')
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertFalse((self.state / 'calls').exists())
+        assert result.returncode == 0, result.stderr
+        assert not (self.state / 'calls').exists()
 
     def test_invalid_recovery_metadata_does_not_stop_live_service(self):
         self.prepare_transaction()
         (self.state / 'engine-transaction').mkdir()
         result = self.transaction('engine_recover')
-        self.assertNotEqual(result.returncode, 0)
-        self.assertFalse((self.state / 'calls').exists())
+        assert result.returncode != 0
+        assert not (self.state / 'calls').exists()
 
     def test_explicit_stop_intent_survives_recovery_and_next_engine_apply(self):
         self.prepare_transaction()
@@ -178,8 +177,8 @@ class EngineUpdateTests(unittest.TestCase):
         (journal / 'no-restart').touch()
         (self.state / 'run/wanted').write_text('0\n')
         result = self.transaction('engine_apply')
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotIn('start', (self.state / 'calls').read_text())
+        assert result.returncode == 0, result.stderr
+        assert 'start' not in (self.state / 'calls').read_text()
 
     def download_fixture(self, corrupt=False, symlink=False):
         download = self.root / 'download'
@@ -229,20 +228,19 @@ shutil.copyfile(pathlib.Path(os.environ['ENGINE_DOWNLOAD_FIXTURE']) / source,
     def test_verified_download_stages_both_binaries_without_selecting_them(self):
         self.download_fixture()
         result = self.prepare_download()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue((self.state / 'engine-ready/bin/tailscaled').exists())
-        self.assertFalse((self.state / 'engine-current').exists())
+        assert result.returncode == 0, result.stderr
+        assert (self.state / 'engine-ready/bin/tailscaled').exists()
+        assert not (self.state / 'engine-current').exists()
 
     def test_corrupt_archive_never_becomes_staged_or_active(self):
         self.download_fixture(corrupt=True)
         result = self.prepare_download()
-        self.assertNotEqual(result.returncode, 0)
-        self.assertFalse((self.state / 'engine-ready').exists())
-        self.assertFalse((self.state / 'engine-current').exists())
+        assert result.returncode != 0
+        assert not (self.state / 'engine-ready').exists()
+        assert not (self.state / 'engine-current').exists()
 
     def test_symlink_archive_member_is_rejected(self):
         self.download_fixture(symlink=True)
         result = self.prepare_download()
-        self.assertNotEqual(result.returncode, 0)
-        self.assertFalse((self.state / 'engine-ready').exists())
-
+        assert result.returncode != 0
+        assert not (self.state / 'engine-ready').exists()

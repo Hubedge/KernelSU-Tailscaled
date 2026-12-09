@@ -3,11 +3,19 @@
 ## Tests and builds
 
 Run the Python runtime, install, package, and release tests from the repository
-root:
+root. Create a virtual environment and install the test dependencies first:
 
 ```sh
-python3 -m unittest discover -s tests -v
+python3 -m venv .venv
+. .venv/bin/activate
+python3 -m pip install -r requirements-test.txt
+python3 -m pytest
 ```
+
+Pytest runs quietly by default and captures test output. Use `python3 -m pytest -vv`
+for individual test names, `-s` for live output, or a test path or `-k EXPRESSION`
+to select cases. Use plain assertions, fixtures for setup and cleanup, and
+parametrization for independent cases when adding Python tests.
 
 Run frontend checks and rebuild the committed WebUI:
 

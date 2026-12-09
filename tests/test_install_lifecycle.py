@@ -3,21 +3,19 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
-import unittest
 import zipfile
 from pathlib import Path
 
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@unittest.skipUnless(os.name == "posix", "Execute under Linux/WSL for POSIX lifecycle behavior")
-class InstallLifecycleTests(unittest.TestCase):
-    def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="kst-install-")
-        self.addCleanup(self.temp.cleanup)
-        self.base = Path(self.temp.name)
+@pytest.mark.skipif(os.name != "posix", reason="Execute under Linux/WSL for POSIX lifecycle behavior")
+class TestInstallLifecycle:
+    @pytest.fixture(autouse=True)
+    def setup_install(self, tmp_path):
+        self.base = tmp_path
         self.module = self.base / "modules/kernelsu-tailscaled"
         self.staged = self.base / "modules_update/kernelsu-tailscaled"
         self.state = self.base / "state"
@@ -68,9 +66,9 @@ class InstallLifecycleTests(unittest.TestCase):
         result = subprocess.run(["sh", str((entry or self.module) / "control.sh"), action], env=self.env,
                                 text=True, capture_output=True, timeout=20)
         if ok:
-            self.assertEqual(0, result.returncode, result.stderr + result.stdout)
+            assert result.returncode == 0, result.stderr + result.stdout
         else:
-            self.assertNotEqual(0, result.returncode, result.stderr + result.stdout)
+            assert result.returncode != 0, result.stderr + result.stdout
         return result
 
     def test_explicit_stop_cancels_interrupted_engine_restart_before_staged_apply(self):
@@ -80,13 +78,13 @@ class InstallLifecycleTests(unittest.TestCase):
         (journal / 'previous').write_text('bundled\n')
         (journal / 'wanted').write_text('1\n')
         self.run_control('stop')
-        self.assertTrue((journal / 'no-restart').is_file())
+        assert (journal / 'no-restart').is_file()
         self.trace.write_text('')
         self.make_bundle(self.staged, 20000002)
         self.run_control('apply-staged')
-        self.assertNotIn(':start', self.trace.read_text())
-        self.assertFalse(journal.exists())
-        self.assertFalse((self.state / 'run/fake-running').exists())
+        assert ':start' not in self.trace.read_text()
+        assert not journal.exists()
+        assert not (self.state / 'run/fake-running').exists()
 
     def active(self):
         return (self.state / "current").resolve()
@@ -100,9 +98,9 @@ class InstallLifecycleTests(unittest.TestCase):
         summaries.unlink()
         for action in ['status-json', 'logs', 'diagnostics', 'engine-status']:
             self.run_control(action)
-        self.assertFalse(summaries.exists())
+        assert not summaries.exists()
         self.run_control('stop')
-        self.assertTrue(summaries.exists())
+        assert summaries.exists()
 
     def legacy_identity(self):
         self.legacy.mkdir()
@@ -112,10 +110,10 @@ class InstallLifecycleTests(unittest.TestCase):
 
     def test_first_boot_creates_complete_private_generation(self):
         self.run_control("boot")
-        self.assertEqual(self.state / "releases", self.active().parent)
-        self.assertTrue((self.active() / "bin/tailscaled").is_file())
-        self.assertTrue((self.active() / "control.sh").is_file())
-        self.assertEqual(0o700, self.state.stat().st_mode & 0o777)
+        assert self.state / "releases" == self.active().parent
+        assert (self.active() / "bin/tailscaled").is_file()
+        assert (self.active() / "control.sh").is_file()
+        assert self.state.stat().st_mode & 0o777 == 0o700
 
     def test_boot_from_installed_active_view_uses_verified_current(self):
         self.run_control("boot")
@@ -124,7 +122,7 @@ class InstallLifecycleTests(unittest.TestCase):
         for directory in ("scripts", "tailscale", "bin"):
             shutil.rmtree(self.module / directory)
         self.run_control("boot")
-        self.assertEqual(before, self.active())
+        assert before == self.active()
 
     def test_first_install_staged_entry_works_with_manager_placeholder(self):
         self.make_bundle(self.staged, 20000001)
@@ -135,13 +133,13 @@ class InstallLifecycleTests(unittest.TestCase):
         self.run_control("status-json", entry=self.staged)
         self.run_control("disable", entry=self.staged)
         self.run_control("enable", entry=self.staged)
-        self.assertTrue((self.active() / "bin/tailscaled").exists())
-        self.assertTrue((self.state / "run/fake-running").exists())
+        assert (self.active() / "bin/tailscaled").exists()
+        assert (self.state / "run/fake-running").exists()
 
     def test_hash_failure_does_not_select_candidate(self):
         (self.module / "bin/tailscaled").write_text("tampered")
         self.run_control("boot", ok=False)
-        self.assertFalse((self.state / "current").exists())
+        assert not (self.state / "current").exists()
 
     def test_symlink_payload_rejected(self):
         binary = self.module / "bin/tailscaled"
@@ -156,7 +154,7 @@ class InstallLifecycleTests(unittest.TestCase):
     def test_manager_disable_is_respected(self):
         (self.module / "disable").touch()
         self.run_control("boot")
-        self.assertFalse(self.trace.exists())
+        assert not self.trace.exists()
 
     def test_hot_apply_preserves_enabled_intent_and_manager_cannot_downgrade(self):
         self.run_control("boot")
@@ -164,18 +162,18 @@ class InstallLifecycleTests(unittest.TestCase):
         self.make_bundle(self.staged, 20000002)
         self.run_control("apply-staged")
         after = self.active()
-        self.assertNotEqual(before, after)
-        self.assertEqual(before, (self.state / "previous").resolve())
+        assert before != after
+        assert before == (self.state / "previous").resolve()
         self.run_control("boot")
-        self.assertEqual(after, self.active())
-        self.assertIn("20000002:start", self.trace.read_text())
+        assert after == self.active()
+        assert "20000002:start" in self.trace.read_text()
 
     def test_normal_manager_upgrade_selects_new_generation(self):
         self.run_control("boot")
         self.make_bundle(self.module, 20000002)
         (self.module / "update").touch()
         self.run_control("boot")
-        self.assertIn("versionCode=20000002", (self.active() / "module.prop").read_text())
+        assert "versionCode=20000002" in (self.active() / "module.prop").read_text()
 
     def test_equal_version_different_content_rejected(self):
         self.run_control("boot")
@@ -184,14 +182,14 @@ class InstallLifecycleTests(unittest.TestCase):
         self.manifest(self.module)
         (self.module / "update").touch()
         self.run_control("boot", ok=False)
-        self.assertEqual(before, self.active())
+        assert before == self.active()
 
     def test_engine_downgrade_rejected_before_stop(self):
         self.run_control("boot")
         before = self.trace.read_text()
         self.make_bundle(self.staged, 20000002, engine="1.100.0")
         self.run_control("apply-staged", ok=False)
-        self.assertEqual(before, self.trace.read_text())
+        assert before == self.trace.read_text()
 
     def test_hot_runtime_uses_selected_controller_not_manager_controller(self):
         self.run_control("boot")
@@ -202,15 +200,15 @@ class InstallLifecycleTests(unittest.TestCase):
         self.manifest(self.staged)
         self.run_control("apply-staged")
         self.run_control("status-json")
-        self.assertIn("selected-controller", self.trace.read_text())
+        assert "selected-controller" in self.trace.read_text()
 
     def test_failed_same_engine_activation_rolls_back(self):
         self.run_control("boot")
         before = self.active()
         self.make_bundle(self.staged, 20000002, fail=True)
         self.run_control("apply-staged", ok=False)
-        self.assertEqual(before, self.active())
-        self.assertTrue((self.state / "run/activation-failure").exists())
+        assert before == self.active()
+        assert (self.state / "run/activation-failure").exists()
 
     def test_failed_same_engine_manager_boot_rolls_back(self):
         self.run_control("boot")
@@ -218,30 +216,30 @@ class InstallLifecycleTests(unittest.TestCase):
         self.make_bundle(self.module, 20000002, fail=True)
         (self.module / "update").touch()
         self.run_control("boot", ok=False)
-        self.assertEqual(before, self.active())
-        self.assertTrue((self.state / "run/activation-failure").exists())
+        assert before == self.active()
+        assert (self.state / "run/activation-failure").exists()
 
     def test_legacy_identity_blocks_automatic_start(self):
         self.legacy_identity()
         self.run_control("boot", ok=False)
-        self.assertFalse(self.trace.exists())
+        assert not self.trace.exists()
 
     def test_migration_copies_without_deleting_or_starting(self):
         self.legacy_identity()
         original = (self.legacy / "tailscaled.state").read_bytes()
         self.run_control("migrate-legacy")
-        self.assertEqual(original, (self.state / "tailscaled.state").read_bytes())
-        self.assertEqual(original, (self.legacy / "tailscaled.state").read_bytes())
-        self.assertEqual(0o600, (self.state / "tailscaled.state").stat().st_mode & 0o777)
-        self.assertFalse(self.trace.exists())
+        assert original == (self.state / "tailscaled.state").read_bytes()
+        assert original == (self.legacy / "tailscaled.state").read_bytes()
+        assert (self.state / "tailscaled.state").stat().st_mode & 0o777 == 0o600
+        assert not self.trace.exists()
         self.run_control("boot")
-        self.assertFalse(self.trace.exists())
+        assert not self.trace.exists()
 
     def test_migration_accepts_fully_removed_legacy_module(self):
         self.legacy_identity()
         shutil.rmtree(self.old_module)
         self.run_control("migrate-legacy")
-        self.assertTrue((self.state / "tailscaled.state").exists())
+        assert (self.state / "tailscaled.state").exists()
 
     def test_migration_rejects_legacy_watcher_with_exact_root_argument(self):
         self.legacy_identity()
@@ -249,7 +247,7 @@ class InstallLifecycleTests(unittest.TestCase):
                                     "inotifyd", "tailscaled.inotify", str(self.old_module)])
         try:
             self.run_control("migrate-legacy", ok=False)
-            self.assertFalse((self.state / "tailscaled.state").exists())
+            assert not (self.state / "tailscaled.state").exists()
         finally:
             watcher.terminate()
             watcher.wait(timeout=5)
@@ -259,7 +257,7 @@ class InstallLifecycleTests(unittest.TestCase):
         self.run_control("stop")
         self.legacy_identity()
         self.run_control("migrate-legacy")
-        self.assertTrue((self.state / "tailscaled.state").exists())
+        assert (self.state / "tailscaled.state").exists()
 
     def test_migration_cleanup_failure_does_not_block_committed_identity(self):
         self.legacy_identity()
@@ -270,8 +268,8 @@ class InstallLifecycleTests(unittest.TestCase):
         remove.chmod(0o755)
         self.env["PATH"] = str(commands) + ":" + os.environ["PATH"]
         self.run_control("migrate-legacy")
-        self.assertTrue((self.state / "tailscaled.state").is_file())
-        self.assertFalse((self.state / "migration.pending").exists())
+        assert (self.state / "tailscaled.state").is_file()
+        assert not (self.state / "migration.pending").exists()
 
     def test_migration_retries_after_identity_publication_failure(self):
         self.legacy_identity()
@@ -284,18 +282,18 @@ class InstallLifecycleTests(unittest.TestCase):
         link.chmod(0o755)
         self.env["PATH"] = str(commands) + ":" + os.environ["PATH"]
         self.run_control("migrate-legacy", ok=False)
-        self.assertFalse((self.state / "tailscaled.state").exists())
-        self.assertTrue((self.state / "migration.pending").is_dir())
+        assert not (self.state / "tailscaled.state").exists()
+        assert (self.state / "migration.pending").is_dir()
         self.env["PATH"] = os.environ["PATH"]
         self.run_control("migrate-legacy")
-        self.assertTrue((self.state / "tailscaled.state").is_file())
-        self.assertFalse((self.state / "migration.pending").exists())
+        assert (self.state / "tailscaled.state").is_file()
+        assert not (self.state / "migration.pending").exists()
 
     def test_migration_requires_disabled_legacy_module(self):
         self.legacy_identity()
         (self.old_module / "disable").unlink()
         self.run_control("migrate-legacy", ok=False)
-        self.assertFalse((self.state / "tailscaled.state").exists())
+        assert not (self.state / "tailscaled.state").exists()
 
     def test_migration_does_not_overwrite_new_identity(self):
         self.legacy_identity()
@@ -303,7 +301,7 @@ class InstallLifecycleTests(unittest.TestCase):
         destination = self.state / "tailscaled.state"
         destination.write_text("existing")
         self.run_control("migrate-legacy", ok=False)
-        self.assertEqual("existing", destination.read_text())
+        assert destination.read_text() == "existing"
 
     def test_migration_never_executes_legacy_configuration(self):
         self.legacy_identity()
@@ -311,8 +309,8 @@ class InstallLifecycleTests(unittest.TestCase):
         sentinel = self.base / "should-not-exist"
         (self.legacy / "config/module.conf").write_text(f"MODE=native\nCONTROL_PROXY=$(touch {sentinel})\n")
         self.run_control("migrate-legacy", ok=False)
-        self.assertFalse(sentinel.exists())
-        self.assertFalse((self.state / "tailscaled.state").exists())
+        assert not sentinel.exists()
+        assert not (self.state / "tailscaled.state").exists()
 
     def test_migration_rejects_symlink_state(self):
         self.legacy_identity()
@@ -327,16 +325,15 @@ class InstallLifecycleTests(unittest.TestCase):
         (self.legacy / "config").mkdir()
         (self.legacy / "config/module.conf").write_text("MODE=native\nTAILSCALE_PORT=999999\n")
         self.run_control("migrate-legacy", ok=False)
-        self.assertFalse((self.state / "tailscaled.state").exists())
+        assert not (self.state / "tailscaled.state").exists()
 
     def test_real_zip_failed_activation_preserves_running_generation_and_view(self):
-        from tests.test_release_builder import ReleaseBuilderTests
+        from tests.test_release_builder import build, make_source
         self.run_control("boot")
         active_before = self.active()
         view_before = (self.module / "control.sh").read_bytes()
         source = self.base / "source"
-        builder = ReleaseBuilderTests()
-        builder.make_source(source)
+        make_source(source)
         # Real hooks and runtime scripts; only executable binaries are host fixtures.
         for name in ("control.sh", "customize.sh", "service.sh", "action.sh", "uninstall.sh"):
             shutil.copyfile(ROOT / name, source / name)
@@ -347,10 +344,10 @@ class InstallLifecycleTests(unittest.TestCase):
         for arch in ("arm", "arm64"):
             for name in ("tailscale", "tailscaled", "hev-socks5-tunnel-linux"):
                 (source / f"files/{name}-{arch}").write_text("#!/bin/sh\nexit 0\n")
-        result = builder.build(source, self.base / "packages")
-        self.assertEqual(0, result.returncode, result.stderr)
+        result = build(source, self.base / "packages")
+        assert result.returncode == 0, result.stderr
         archive = next((self.base / "packages").glob("KernelSU-Tailscaled-v*.zip"))
-        self.assertTrue(zipfile.is_zipfile(archive))
+        assert zipfile.is_zipfile(archive)
         self.staged.mkdir(parents=True)
         harness = self.base / "install.sh"
         harness.write_text('''#!/bin/sh
@@ -373,11 +370,7 @@ rm -f "$MODPATH/customize.sh"
             (commands / "chown").chmod(0o755)
             env["PATH"] = str(commands) + ":" + env["PATH"]
         installed = subprocess.run(["sh", str(harness)], env=env, capture_output=True, text=True, timeout=30)
-        self.assertNotEqual(0, installed.returncode, installed.stdout + installed.stderr)
-        self.assertEqual(active_before, self.active())
-        self.assertEqual(view_before, (self.module / "control.sh").read_bytes())
-        self.assertTrue((self.state / "run/activation-failure").is_file())
-
-
-if __name__ == "__main__":
-    unittest.main()
+        assert installed.returncode != 0, installed.stdout + installed.stderr
+        assert active_before == self.active()
+        assert view_before == (self.module / "control.sh").read_bytes()
+        assert (self.state / "run/activation-failure").is_file()
