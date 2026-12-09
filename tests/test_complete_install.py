@@ -79,6 +79,7 @@ class CompleteInstallTests(unittest.TestCase):
             (commands / "chown").write_text("#!/bin/sh\nexit 0\n")
             (commands / "chown").chmod(0o755)
         return dict(os.environ, KST_ACTIVE_DIR=str(active), MODDIR=str(active),
+                    KST_SERVICE_DIR=str(base / "service.d"),
                     TS_DIR=str(base / "state"), KST_LEGACY_DIR=str(base / "legacy"),
                     KST_LEGACY_MODULE=str(base / "modules/magisk-tailscaled"),
                     MODPATH=str(base / "modules_update/kernelsu-tailscaled"),
@@ -132,6 +133,9 @@ touch "$KST_ACTIVE_DIR/update"
                 self.assertEqual((0, 0), (file.stat().st_uid, file.stat().st_gid))
         self.assertTrue((Path(env["TS_DIR"]) / "run/fake-running").is_file())
         self.assertFalse((active / "scripts").exists(), "Manager publication must remain thin")
+        hook = Path(env["KST_SERVICE_DIR"]) / "kernelsu-tailscaled.sh"
+        self.assertEqual((current / "scripts/service-entry.sh").read_bytes(), hook.read_bytes())
+        self.assertEqual(0o755, hook.stat().st_mode & 0o777)
         with zipfile.ZipFile(self.archive) as package:
             for name in package.namelist():
                 if name in HOOKS or name.startswith("webroot/"):
@@ -247,6 +251,18 @@ touch "$KST_ACTIVE_DIR/update"
         self.install(env, ok=False)
         self.assertEqual(before, self.presentation(env))
         self.assertEqual(trace, Path(env["TRACE"]).read_bytes())
+
+    def test_foreign_general_script_blocks_install_before_runtime_changes(self):
+        env = self.device("foreign-hook")
+        self.install(env)
+        before = self.presentation(env)
+        trace = Path(env["TRACE"]).read_bytes()
+        hook = Path(env["KST_SERVICE_DIR"]) / "kernelsu-tailscaled.sh"
+        hook.write_text("#!/bin/sh\n# independently owned\n")
+        self.install(env, ok=False)
+        self.assertEqual(before, self.presentation(env))
+        self.assertEqual(trace, Path(env["TRACE"]).read_bytes())
+        self.assertEqual("#!/bin/sh\n# independently owned\n", hook.read_text())
 
     def test_same_engine_failed_start_restores_runtime_and_preserves_presentation(self):
         env = self.device("rollback")

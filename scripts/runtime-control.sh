@@ -36,6 +36,7 @@ kst_dispatch() {
     esac
   fi
   case "$1" in
+    install-finalize) sh "$BUNDLE_DIR/scripts/hot-finalize.sh" ;;
     engine-check) engine_check ;;
     engine-prepare) engine_prepare ;;
     engine-apply) engine_apply ;;
@@ -46,7 +47,11 @@ kst_dispatch() {
     apply-staged) engine_recover && kst_apply_staged ;;
     boot)
       engine_recover || return 1
-      [ ! -f "$MODDIR/disable" ] && [ ! -f "$MODDIR/remove" ] || return 0
+      if [ -f "$MODDIR/disable" ] || [ -f "$MODDIR/remove" ]; then
+        remember_module_state
+        set_lifecycle disabled
+        return 0
+      fi
       [ ! -f "$TS_DIR/migration-awaiting-enable" ] || return 0
       kst_require_identity_choice || return 1
       existing=$(kst_current) || return 1
@@ -69,7 +74,7 @@ kst_dispatch() {
       rm -f "$TS_DIR/migration-awaiting-enable"
       kst_runtime "$(kst_current)" "$1"
       ;;
-    stop|disable|status|status-json|logs|diagnostics|web-restart|web-stop)
+    stop|disable|status|status-json|logs|diagnostics|web-restart|web-stop|inotify-start|inotify-stop|inotify-refresh|module-event)
       selected=$(kst_current) || return 1
       [ -n "$selected" ] || selected=$BUNDLE_DIR
       kst_runtime "$selected" "$1"
@@ -82,7 +87,11 @@ kst_dispatch() {
 with_control_lock kst_dispatch "$1"
 result=$?
 case "$1" in
-  boot|start|enable|stop|disable|restart|toggle|apply-staged|migrate-legacy|engine-apply|engine-recover|web-restart|web-stop)
+  boot|start|enable|stop|disable|restart|toggle|apply-staged|migrate-legacy|engine-apply|engine-recover|web-restart|web-stop|module-event|inotify-refresh)
     sh "$BUNDLE_DIR/scripts/status-summary.sh" >/dev/null 2>&1 || true ;;
+esac
+case "$1" in
+  boot|start|enable|restart|apply-staged)
+    sh "$BUNDLE_DIR/scripts/hot-finalize.sh" >/dev/null 2>&1 || true ;;
 esac
 exit "$result"

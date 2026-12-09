@@ -18,8 +18,8 @@ class MetadataTests(unittest.TestCase):
         props = dict(line.split('=', 1) for line in (ROOT / 'module.prop').read_text().splitlines() if '=' in line)
         self.assertEqual('kernelsu-tailscaled', props['id'])
         self.assertEqual('KernelSU-Tailscaled', props['name'])
-        self.assertEqual('2.0.6', props['version'])
-        self.assertEqual(20000024, int(props['versionCode']))
+        self.assertEqual('2.0.7-beta.2', props['version'])
+        self.assertEqual(20000026, int(props['versionCode']))
         self.assertIn('/KernelSU-Tailscaled/', props['updateJson'])
         self.assertNotEqual('update.json', props['updateJson'].rsplit('/', 1)[-1])
 

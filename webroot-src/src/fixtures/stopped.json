@@ -8,7 +8,7 @@
   "runtime": {"activeVersion":"2.0.0-beta.1","stagedVersion":null,"previousVersion":null},
   "diagnostics": [],
   "components": {
-    "supervisor": "stopped",
+    "inotifyd": "running",
     "daemon": "stopped",
     "dataPlane": "stopped",
     "web": "stopped"

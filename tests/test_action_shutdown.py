@@ -33,6 +33,9 @@ class ActionShutdownTests(unittest.TestCase):
             wrapper.write_text('#!/bin/sh\nexec ' + shell + ' "$@"\n')
             wrapper.chmod(0o755)
             runtime.env.update(BUNDLE_DIR=str(selected), KST_SHELL=str(wrapper),
+                               # Manager re-enable and Restart can now serialize
+                               # behind startup; use the production lock timeout.
+                               KST_LOCK_TIMEOUT='15',
                                PATH=str(runtime.bin) + ':' + os.environ['PATH'],
                                KST_LEGACY_DIR=str(runtime.root / 'absent-legacy'),
                                KST_BUSYBOX=(busybox_for_runtime(runtime.root / 'busybox')
@@ -53,8 +56,10 @@ class ActionShutdownTests(unittest.TestCase):
             self.assertTrue((runtime.mod / 'disable').exists())
             status = json.loads(run('control.sh', 'status-json').stdout)
             self.assertEqual('disabled', status['lifecycle'])
-            self.assertTrue(all(value == 'stopped' for value in status['components'].values()))
-            # Matches manager re-enable followed by the existing WebUI restart.
+            self.assertEqual('running', status['components']['inotifyd'])
+            self.assertTrue(all(status['components'][key] == 'stopped'
+                                for key in ['daemon', 'web', 'dataPlane']))
+            # Manager re-enable can start the runtime before WebUI Restart.
             (runtime.mod / 'disable').unlink()
             run('control.sh', 'restart')
             status = json.loads(run('control.sh', 'status-json').stdout)

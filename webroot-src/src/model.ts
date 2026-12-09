@@ -9,7 +9,7 @@ export interface Diagnostic {
 }
 
 export interface RuntimeComponents {
-  supervisor: ComponentState;
+  inotifyd: ComponentState;
   daemon: ComponentState;
   dataPlane: ComponentState;
   web: ComponentState;
@@ -93,7 +93,7 @@ export function parseRuntimeStatus(input: string): RuntimeStatus {
     }
 
     const components: RuntimeComponents = {
-      supervisor: requireComponent(raw.components.supervisor),
+      inotifyd: requireComponent(raw.components.inotifyd),
       daemon: requireComponent(raw.components.daemon),
       dataPlane: requireComponent(raw.components.dataPlane),
       web: requireComponent(raw.components.web),

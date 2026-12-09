@@ -144,7 +144,7 @@ export function renderDashboard(root: HTMLElement, status: RuntimeStatus): void 
   appendText(health, "h2", "组件");
   const components = document.createElement("div");
   components.className = "component-list";
-  addComponent(components, "Supervisor", status.components.supervisor);
+  addComponent(components, "inotifyd", status.components.inotifyd);
   addComponent(components, "tailscaled", status.components.daemon);
   addComponent(components, "数据平面", status.components.dataPlane);
   const panelIdle = status.enabled && status.components.daemon === "running" &&

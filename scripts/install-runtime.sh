@@ -52,6 +52,15 @@ kst_install_complete() (
   chown -R 0:0 "$prepared" || exit 1
   chown 0:0 "$MODDIR" || exit 1
   chmod 0755 "$MODDIR" || exit 1
+  [ ! -L "$KST_SERVICE_DIR" ] || exit 1
+  mkdir -p "$KST_SERVICE_DIR" || exit 1
+  hook="$KST_SERVICE_DIR/kernelsu-tailscaled.sh"
+  [ ! -L "$hook" ] && [ ! -d "$hook" ] || exit 1
+  if [ -e "$hook" ]; then
+    grep -qx '# KernelSU-Tailscaled owned general boot script.' "$hook" || exit 1
+  fi
+  cp "$BUNDLE_DIR/scripts/service-entry.sh" "$prepared/service-entry.sh" || exit 1
+  chmod 0755 "$prepared/service-entry.sh" || exit 1
 
   wanted=1
   if [ -f "$TS_DIR/migration-required" ] || ! kst_require_identity_choice; then wanted=0; fi
@@ -75,6 +84,8 @@ kst_install_complete() (
     mv "$MODDIR/webroot" "$prepared/previous-webroot" || exit 1
   fi
   mv "$prepared/webroot" "$MODDIR/webroot" || exit 1
+  mv -f "$prepared/service-entry.sh" "$hook" || exit 1
+  kst_runtime "$selected" inotify-start || exit 1
   if [ "$wanted" = 1 ]; then
     printf '%s\n' '- Runtime installed and started; existing identity and configuration preserved'
   else

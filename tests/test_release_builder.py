@@ -70,6 +70,7 @@ class ReleaseBuilderTests(unittest.TestCase):
             "scripts/migrate-legacy.sh": b"#!/system/bin/sh\nexit 0\n",
             "scripts/status-summary.sh": b"#!/system/bin/sh\nexit 0\n",
             "scripts/hot-finalize.sh": b"#!/system/bin/sh\nexit 0\n",
+            "scripts/service-entry.sh": b"#!/system/bin/sh\n# KernelSU-Tailscaled owned general boot script.\nexit 0\n",
             "customize.sh": b"#!/system/bin/sh\nexit 0\n",
             "service.sh": b"#!/system/bin/sh\nexit 0\n",
             "action.sh": b"#!/system/bin/sh\nexit 0\n",

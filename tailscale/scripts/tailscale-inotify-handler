@@ -1,0 +1,15 @@
+#!/system/bin/sh
+exec 8>&- 9>&-
+unset KST_LOCK_HELD
+# Handler callbacks inherit the generation that launched inotifyd. Always enter
+# through the installed controller, which selects and locks the current runtime.
+case "$2:$3" in
+  "$MODDIR:disable"|"$MODDIR:remove")
+    [ -f "$MODDIR/control.sh" ] && sh "$MODDIR/control.sh" module-event ;;
+  "$MODDIR:update")
+    case "$1" in
+      *n*|*y*) [ -f "$MODDIR/control.sh" ] && sh "$MODDIR/control.sh" install-finalize ;;
+    esac ;;
+  "${MODDIR%/*}:${MODDIR##*/}")
+    [ -f "$MODDIR/control.sh" ] && sh "$MODDIR/control.sh" inotify-refresh ;;
+esac

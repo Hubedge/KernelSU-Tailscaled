@@ -39,6 +39,10 @@ if name == 'tailscaled':
     sock.listen()
     Path(option('--state')).touch()
     serve(sock)
+elif name == 'hev-socks5-tunnel':
+    with (root / 'tunnel-starts').open('a') as stream:
+        stream.write(str(time.monotonic()) + '\n')
+    serve(None)
 elif name == 'tailscale':
     if 'version' in args:
         print('1.102.3')

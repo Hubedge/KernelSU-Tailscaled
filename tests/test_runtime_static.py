@@ -45,7 +45,9 @@ class RuntimeStaticTests(unittest.TestCase):
             "tailscale/scripts/common.sh",
             "tailscale/scripts/tailscale-daemon",
             "tailscale/scripts/tailscale-service",
-            "tailscale/scripts/tailscale-supervisor",
+            "tailscale/scripts/tailscale-process",
+            "tailscale/scripts/tailscale-inotify",
+            "tailscale/scripts/tailscale-inotify-handler",
             "tailscale/scripts/tailscale-tunnel",
             "tailscale/scripts/tailscale-web",
         }
@@ -171,13 +173,16 @@ class RuntimeStaticTests(unittest.TestCase):
                 offenders.append(path.relative_to(ROOT).as_posix())
         self.assertEqual([], offenders, f"broad process matching: {offenders}")
 
-    def test_module_does_not_install_global_service_hooks(self) -> None:
+    def test_global_service_hook_is_owned_and_removed_on_uninstall(self) -> None:
         pattern = re.compile(r"/data/adb/(?:ksu/)?service\.d")
         offenders = []
         for path in shell_sources():
             if pattern.search(path.read_text(encoding="utf-8")):
                 offenders.append(path.relative_to(ROOT).as_posix())
-        self.assertEqual([], offenders, f"global service hooks: {offenders}")
+        self.assertEqual(["uninstall.sh", "tailscale/scripts/common.sh"], offenders)
+        self.assertIn('KernelSU-Tailscaled owned general boot script.',
+                      (ROOT / 'scripts/service-entry.sh').read_text())
+        self.assertIn('rm -f "$hook"', (ROOT / 'uninstall.sh').read_text())
 
     def test_runtime_does_not_depend_on_system_overlay_wrappers(self) -> None:
         pattern = re.compile(r"/system/bin/tailscale(?:d)?(?:\s|$)")

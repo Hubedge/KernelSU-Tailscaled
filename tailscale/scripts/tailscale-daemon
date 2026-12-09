@@ -37,6 +37,7 @@ initialize_hostname() {
 daemon_health() { daemon_running && socket_ready; }
 
 daemon_stop() {
+  stop_process_parent tailscaled || return 1
   stop_owned "$DAEMON_PID" "$TAILSCALED_BIN" "--socket=$SOCKET_FILE" || return 1
   stop_logger tailscaled || return 1
   rm -f "$SOCKET_FILE"
@@ -70,7 +71,7 @@ prepare_android_netfilter() {
   # Userspace networking has no OS router, so persisted netfilter=on cannot
   # install conflicting hooks during this short preparation phase. The final
   # native engine's normal cleanup removes stale Tailscale firewall state.
-  launch_logged tailscaled "$DAEMON_PID" "$TAILSCALED_BIN" "--socket=$SOCKET_FILE" "$TAILSCALED_BIN" \
+  KST_PROCESS_RECOVERY=false launch_logged tailscaled "$DAEMON_PID" "$TAILSCALED_BIN" "--socket=$SOCKET_FILE" "$TAILSCALED_BIN" \
     --tun=userspace-networking --state="$STATE_FILE" --socket="$SOCKET_FILE" --port="$TAILSCALE_PORT" --no-logs-no-support || return 1
   if wait_for_daemon && apply_android_netfilter; then
     daemon_stop || return 1
@@ -115,6 +116,7 @@ daemon_start() {
       log ERROR 'Native Android netfilter verification failed'
     elif initialize_hostname; then
       [ ! -f "$STATE_FILE" ] || chmod 0600 "$STATE_FILE"
+      commit_process tailscaled || return 1
       return 0
     fi
   fi

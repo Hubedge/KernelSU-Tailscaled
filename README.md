@@ -116,25 +116,32 @@ NETFILTER_MODE=off
 SOCKS_LISTEN=127.0.0.1:1055
 CONTROL_PROXY=
 DEVICE_HOSTNAME=
-SUPERVISOR_INTERVAL=30
-SUMMARY_INTERVAL=300
 RESTART_BACKOFF_MAX=60
 ```
 
-The supervisor checks process liveness every `SUPERVISOR_INTERVAL` seconds
-(30 by default; a crashed process or manager disable marker can take that long
-to be detected). Explicit controller stop/disable interrupts the idle timer.
-Unchanged checks avoid control locks, CLI queries, and metadata writes. The
-module-list description refreshes on control/recovery events and every
-`SUMMARY_INTERVAL` seconds (300 by default);
-its timestamp changes only when the summary changes. WebUI reads live status.
-Existing configuration files are preserved. A legacy `SUPERVISOR_INTERVAL=5`
-without the new `SUMMARY_INTERVAL` key uses 30 seconds. To explicitly retain
-five-second checks, add `SUMMARY_INTERVAL=300` alongside that setting.
+The runtime uses filesystem and child-exit events instead of periodic process
+checks. `inotifyd` detects changes to KernelSU's `disable` and `remove` files.
+Each executable has a parent shell blocked in `wait`; an unexpected exit triggers
+recovery with exponential backoff capped by `RESTART_BACKOFF_MAX`. Recovery stops
+after five attempts until an explicit Restart. Five minutes of continuous
+operation resets the attempt count. Explicit Stop revokes recovery permission.
+Existing `SUPERVISOR_INTERVAL` and `SUMMARY_INTERVAL` settings remain accepted for
+configuration compatibility but no longer schedule work.
+
+Installation adds the owned boot script
+`/data/adb/service.d/kernelsu-tailscaled.sh`. It starts `inotifyd` after Android
+boot completes even when the module is disabled, allowing the KernelSU switch to
+start the runtime later without rebooting. `inotifyd` stays running after Stop or
+Disable; uninstall stops it and removes the owned script. This supports
+switching after a boot that began with the module disabled.
+KernelSU safe mode controls whether the boot script executes.
+
+The module-list description refreshes on lifecycle and recovery events, with no
+periodic refresh. WebUI reads live status.
 
 The official loopback web panel starts when opened from the dashboard. Its
 intentional absence is healthy and saves the web process and its log reader.
-Once requested, it is supervised until runtime stop/restart, or
+Once requested, its parent handles unexpected exits until runtime stop/restart, or
 `control.sh web-stop`. Set `WEB_AUTOSTART=true` for the previous boot behavior.
 The dashboard shows an unused panel as “按需启动”. Log readers block on their
 pipes and flush bounded, redacted output without reopening the file per line.
@@ -156,9 +163,10 @@ Netfilter mode persists in Tailscale state across module downgrades too.
 Linux policy rules `5210–5270` and their fwmarks remain for the
 [Android routing follow-up](https://github.com/Hubedge/KernelSU-Tailscaled/issues/1).
 
-Disabling the module stops the runtime. After re-enabling the manager switch,
-use WebUI Restart to start it again; an enabled module starts automatically at
-boot. The manager Action button toggles the module and runtime together.
+Disabling the module stops the runtime. Re-enabling the manager switch starts it
+again, including after a boot that began disabled. An enabled module starts
+automatically at boot. The manager Action button toggles the module and runtime
+together. Identity migration still requires explicit completion before starting.
 
 Native mode is explicit. Userspace mode requires the bundled helper and is never
 silently selected after an interface failure. An optional loopback HTTP/SOCKS5

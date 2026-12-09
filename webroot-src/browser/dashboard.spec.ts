@@ -33,7 +33,7 @@ async function mockBridge(page: Page, status: unknown) {
         if (action === "migration-status") output = '{"state":"migration-required"}';
         if (action === "migrate-legacy") fixture.status = {
           ...running, lifecycle: "stopped", tailscale: null, prefs: null,
-          components: { supervisor: "stopped", daemon: "stopped", dataPlane: "stopped", web: "stopped" },
+          components: { inotifyd: "running", daemon: "stopped", dataPlane: "stopped", web: "stopped" },
           diagnostics: [{ code: "migration-awaiting-enable", severity: "info", message: "Migrated identity is preserved; explicit enable or start is required" }],
         };
         if (action === "apply-staged" || action === "enable") fixture.status = running;

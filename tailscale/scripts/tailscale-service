@@ -6,7 +6,8 @@ SCRIPT_DIR=${0%/*}
 runtime_stop() {
   local failed=0
   printf '0\n' > "$RUN_DIR/wanted"
-  # The supervisor's TERM trap exits without acquiring this controller lock.
+  remember_module_state
+  # Upgrade cleanup for generations that still used the polling supervisor.
   stop_owned "$SUPERVISOR_PID" "$SUPERVISOR_SCRIPT" || failed=1
   rm -f "$RUN_DIR/web-wanted"
   "$KST_SHELL" "$WEB_SCRIPT" stop 9>&9 || failed=1
@@ -32,7 +33,9 @@ migration_required() {
 runtime_start() {
   if module_disabled; then echo 'Tailscale module is disabled' >&2; return 1; fi
   if migration_required; then set_lifecycle migration-required; echo 'Legacy identity requires explicit migration' >&2; return 1; fi
+  inotify_start || { echo 'inotifyd startup failed' >&2; return 1; }
   printf '1\n' > "$RUN_DIR/wanted"
+  remember_module_state
   if ! load_config; then
     set_lifecycle failed
     log ERROR "$CONFIG_ERROR"
@@ -48,21 +51,12 @@ runtime_start() {
   fi
   "$KST_SHELL" "$TUNNEL_SCRIPT" start 9>&9 || log WARN 'Data-plane helper startup failed'
   if web_requested; then "$KST_SHELL" "$WEB_SCRIPT" start 9>&9 || log WARN 'Official web panel startup failed'; fi
-  if ! supervisor_health; then
-    if ! spawn_background supervisor quiet /dev/null "$KST_SHELL" "$SUPERVISOR_SCRIPT" ||
-      ! record_background "$LAUNCHED_HANDOFF" "$SUPERVISOR_PID" "$SUPERVISOR_SCRIPT"; then
-      runtime_stop >/dev/null
-      set_lifecycle failed
-      echo 'Supervisor startup failed' >&2
-      return 1
-    fi
-  fi
   set_lifecycle running
   echo 'Tailscale runtime started'
 }
 
 runtime_enable() { rm -f "$MODDIR/disable"; runtime_start; }
-runtime_disable() { : > "$MODDIR/disable"; runtime_stop; }
+runtime_disable() { : > "$MODDIR/disable"; runtime_stop && set_lifecycle disabled; }
 runtime_toggle() { if module_disabled; then runtime_enable; else runtime_disable; fi; }
 runtime_restart() { runtime_stop >/dev/null && runtime_start; }
 web_restart() {
@@ -75,6 +69,20 @@ web_stop() {
   "$KST_SHELL" "$WEB_SCRIPT" stop 9>&9
 }
 
+module_event() {
+  local current=enabled
+  module_disabled && current=disabled
+  [ "$(cat "$RUN_DIR/module-state" 2>/dev/null)" != "$current" ] || return 0
+  if module_disabled; then
+    runtime_stop && set_lifecycle disabled
+  else
+    # Check current flags rather than replaying queued filesystem transitions.
+    if migration_required || [ -f "$TS_DIR/migration-awaiting-enable" ]; then remember_module_state; return 0; fi
+    runtime_start
+  fi
+}
+inotify_refresh() { inotify_stop && inotify_start && module_event; }
+
 version_of() { sed -n 's/^version=//p' "$1/module.prop" 2>/dev/null | head -n 1; }
 version_json() {
   local version
@@ -83,14 +91,14 @@ version_json() {
 }
 
 status_json() {
-  local enabled=true supervisor=stopped daemon=stopped web=stopped lifecycle=stopped config_ok=1
+  local enabled=true inotify=stopped daemon=stopped web=stopped lifecycle=stopped config_ok=1 failure
   local tailscale_status=null tailscale_prefs=null module_version engine_version backend warning health saved netfilter web_needed=false
   DIAGNOSTICS=
   DATA_PLANE=stopped
   load_config || { config_ok=0; diagnostic config-invalid error "$CONFIG_ERROR"; }
   web_requested && web_needed=true
   module_disabled && enabled=false
-  supervisor_health && supervisor=running
+  inotify_health && inotify=running
   daemon_running && daemon=running
   if web_running; then
     if [ "$config_ok" = 1 ] && tcp_ready "$WEB_LISTEN"; then web=running; else web=unknown; fi
@@ -138,9 +146,16 @@ status_json() {
   elif [ "$daemon" = running ]; then
     lifecycle=running
     backend=$(printf '%s' "$tailscale_status" | json_read backend 2>/dev/null)
-    if [ "$supervisor" != running ] || { [ "$web_needed" = true ] && [ "$web" != running ]; } || [ "$DATA_PLANE" != running ] || [ -n "$health" ]; then lifecycle=degraded; fi
+    if { [ "$web_needed" = true ] && [ "$web" != running ]; } || [ "$DATA_PLANE" != running ] || [ -n "$health" ]; then lifecycle=degraded; fi
     if [ "$web_needed" = true ] && [ "$web" != running ]; then diagnostic web-unavailable warning 'Official loopback web panel is not ready'; fi
-    [ "$supervisor" = running ] || diagnostic supervisor-unavailable warning 'Runtime supervision is not running'
+    owned_alive "$RUN_DIR/tailscaled-parent.pid" "$PROCESS_SCRIPT" tailscaled || {
+      lifecycle=degraded
+      diagnostic process-parent-unavailable warning 'The tailscaled parent process is not running; restart to restore crash recovery'
+    }
+    if [ "$inotify" != running ]; then
+      lifecycle=degraded
+      diagnostic inotify-unavailable warning 'inotifyd is not running; restart to restore immediate module switching'
+    fi
   elif [ "$saved" = starting ]; then lifecycle=starting
   elif [ "$saved" = failed ] || [ "$(sed -n '1p' "$RUN_DIR/wanted" 2>/dev/null)" = 1 ]; then
     lifecycle=failed; diagnostic daemon-stopped error 'Runtime is requested but the owned daemon is stopped'
@@ -148,14 +163,20 @@ status_json() {
   if [ -f "$RUN_DIR/activation-failure" ]; then diagnostic activation-failed error 'Runtime activation failed; inspect retained runtime versions'; fi
   if [ -d "$TS_DIR/engine-transaction" ]; then diagnostic engine-update-interrupted warning 'Engine update recovery is pending; start the service to restore the previous engine and saved identity'; fi
   if [ -f "$TS_DIR/migration-awaiting-enable" ]; then diagnostic migration-awaiting-enable info 'Migrated identity is preserved; explicit enable or start is required'; fi
-  if [ -f "$RUN_DIR/recovery-failure" ]; then diagnostic recovery-backoff warning 'Owned process recovery is retrying with bounded backoff'; fi
+  for failure in tailscaled web tunnel; do
+    [ -f "$RUN_DIR/$failure-recovery-failure" ] || continue
+    if [ "$(cat "$RUN_DIR/$failure-recovery-failure")" = exhausted ]; then
+      diagnostic recovery-exhausted error "$failure recovery exhausted; explicit Restart required"
+    else diagnostic recovery-backoff warning "$failure recovery is retrying with bounded backoff"; fi
+    [ "$lifecycle" != running ] || lifecycle=degraded
+  done
   [ -x "$TAILSCALED_BIN" ] || diagnostic bundle-missing error 'Runtime daemon executable is missing'
   module_version=$(version_of "$BUNDLE_DIR")
   engine_version=$(bounded "$KST_CLI_TIMEOUT" "$TAILSCALE_BIN" version 2>/dev/null | head -n 1 | redact)
   printf '{"schemaVersion":2,"enabled":%s,"mode":"%s","lifecycle":"%s",' "$enabled" "$MODE" "$lifecycle"
   printf '"webListen":"%s","webRequested":%s,' "$(json_escape "$WEB_LISTEN")" "$web_needed"
   printf '"moduleVersion":"%s","tailscaleVersion":"%s",' "$(json_escape "$module_version")" "$(json_escape "$engine_version")"
-  printf '"components":{"supervisor":"%s","daemon":"%s","dataPlane":"%s","web":"%s"},' "$supervisor" "$daemon" "$DATA_PLANE" "$web"
+  printf '"components":{"inotifyd":"%s","daemon":"%s","dataPlane":"%s","web":"%s"},' "$inotify" "$daemon" "$DATA_PLANE" "$web"
   printf '"runtime":{"activeVersion":'; version_json "$BUNDLE_DIR"
   printf ',"stagedVersion":'; version_json "$KST_STAGED_DIR"
   printf ',"previousVersion":'; version_json "$TS_DIR/previous"
@@ -184,5 +205,9 @@ case "$1" in
   diagnostics) status_json; runtime_logs ;;
   web-restart) with_control_lock web_restart ;;
   web-stop) with_control_lock web_stop ;;
+  inotify-start) with_control_lock inotify_start ;;
+  inotify-stop) with_control_lock inotify_stop ;;
+  inotify-refresh) with_control_lock inotify_refresh ;;
+  module-event) with_control_lock module_event ;;
   *) echo 'usage: tailscale-service {enable|disable|toggle|start|stop|restart|status|status-json|logs|web-restart|web-stop|diagnostics}' >&2; exit 2 ;;
 esac

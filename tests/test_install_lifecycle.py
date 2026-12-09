@@ -362,6 +362,7 @@ set_perm_recursive() { find "$1" -type d -exec chmod "$4" {} \\;; find "$1" -typ
 rm -f "$MODPATH/customize.sh"
 ''')
         env = dict(self.env, BOOTMODE="true", ARCH="arm64", ZIPFILE=str(archive),
+                   KST_SERVICE_DIR=str(self.base / "service.d"),
                    MODPATH=str(self.staged), INSTALLER=str(ROOT / "customize.sh"),
                    KST_ACTIVE_DIR=str(self.module), KST_SHELL="/bin/sh",
                    KST_START_TIMEOUT="2", KST_STOP_TIMEOUT="1", KST_CLI_TIMEOUT="1")

@@ -1,5 +1,28 @@
 #!/system/bin/sh
 
+kst_stop_generation() (
+  old=$1
+  # beta.1's own process checks reject BusyBox after manager replacement.
+  # Use the new checker and the old generation's exact script/binary paths.
+  # Pause recovery first; the old controller still owns route/socket cleanup.
+  if [ -f "$old/tailscale/scripts/tailscale-inotify" ]; then
+    printf '0\n' > "$RUN_DIR/wanted" || exit 1
+    stop_owned "$INOTIFY_PID" "$old/tailscale/scripts/tailscale-inotify-handler" "$MODDIR" || exit 1
+    old_engine=$(BUNDLE_DIR="$old" engine_select && printf '%s\n' "$ENGINE_DIR") || exit 1
+    for name in web tunnel tailscaled; do
+      rm -f "$RUN_DIR/$name-committed"
+      stop_owned "$RUN_DIR/$name-parent.pid" "$old/tailscale/scripts/tailscale-process" "$name" || exit 1
+      case "$name" in
+        web) stop_owned "$WEB_PID" "$old_engine/bin/tailscale" "--socket=$SOCKET_FILE" || exit 1 ;;
+        tunnel) stop_owned "$TUNNEL_PID" "$old/bin/hev-socks5-tunnel" || exit 1 ;;
+        tailscaled) stop_owned "$DAEMON_PID" "$old_engine/bin/tailscaled" "--socket=$SOCKET_FILE" || exit 1 ;;
+      esac
+      stop_owned "$RUN_DIR/$name-log.pid" "$old/tailscale/scripts/log-filter.awk" || exit 1
+    done
+  fi
+  kst_runtime "$old" stop
+)
+
 kst_engine_order() {
   kst_awk -v old="$(cat "$1/engine-version")" -v new="$(cat "$2/engine-version")" 'BEGIN {
     sub(/^v/, "", old); sub(/^v/, "", new)
@@ -21,13 +44,19 @@ kst_activate() (
     new_code=$(kst_prop "$new" versionCode)
     [ "$new_code" -gt "$old_code" ] || { kst_error version-not-increasing; exit 1; }
     kst_engine_order "$old" "$new" || { kst_error engine-downgrade-or-invalid-version; exit 1; }
-    kst_runtime "$old" stop || { kst_error current-stop-failed; exit 1; }
+    kst_stop_generation "$old" || { kst_error current-stop-failed; exit 1; }
+    if [ -f "$old/tailscale/scripts/tailscale-inotify" ]; then
+      kst_runtime "$old" inotify-stop || exit 1
+    fi
     kst_pointer previous "$old" || exit 1
   fi
   kst_pointer current "$new" || exit 1
   if [ "$wanted" = 1 ] && ! kst_runtime "$new" start; then
     printf '%s\n' candidate-start-failed > "$TS_DIR/run/activation-failure"
     kst_runtime "$new" stop || { kst_error candidate-stop-failed; exit 1; }
+    if [ -f "$new/tailscale/scripts/tailscale-inotify" ]; then
+      kst_runtime "$new" inotify-stop || exit 1
+    fi
     printf 'failed\n' > "$TS_DIR/run/lifecycle"
     printf '1\n' > "$TS_DIR/run/wanted"
     if [ -n "$old" ] && cmp -s "$old/engine-version" "$new/engine-version"; then
@@ -37,6 +66,9 @@ kst_activate() (
     fi
     kst_error candidate-start-failed
     exit 1
+  fi
+  if [ "$wanted" != 1 ] && [ -f "$new/tailscale/scripts/tailscale-inotify" ]; then
+    kst_runtime "$new" inotify-start || exit 1
   fi
   rm -f "$TS_DIR/run/activation-failure"
 )

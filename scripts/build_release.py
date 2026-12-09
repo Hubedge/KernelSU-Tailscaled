@@ -29,6 +29,7 @@ ROOT_FILES = (
     "scripts/migrate-legacy.sh",
     "scripts/status-summary.sh",
     "scripts/hot-finalize.sh",
+    "scripts/service-entry.sh",
 )
 TREE_DIRS = ("META-INF", "tailscale", "webroot")
 TEXT_SUFFIXES = {

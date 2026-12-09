@@ -11,7 +11,7 @@ def busybox_for_runtime(path: Path) -> str:
     # Ubuntu builds omit flock and nc's -z option. PATH supplies host flock
     # and the same fake nc used by the lifecycle tests without BusyBox.
     path.write_text('#!/bin/sh\n'
-                    'case "$1" in flock|nc) exec "$@" ;; esac\n'
+                    'case "$1" in flock|nc|inotifyd) exec "$@" ;; esac\n'
                     f'exec {shlex.quote(busybox)} "$@"\n')
     path.chmod(0o755)
     return str(path)

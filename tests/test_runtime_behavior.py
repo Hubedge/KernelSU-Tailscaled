@@ -37,6 +37,12 @@ class RuntimeBehaviorTests(unittest.TestCase):
         for name in ['tailscale', 'tailscaled', 'ip', 'nc', 'settings', 'getprop']:
             shutil.copy(ROOT / 'tests/runtime/fake_runtime.py', self.bin / name)
             (self.bin / name).chmod(0o755)
+        shutil.copy(ROOT / 'tests/runtime/inotifyd.py', self.bin / 'inotifyd')
+        if os.environ.get('KST_TEST_INOTIFY_BUSYBOX'):
+            import shlex
+            (self.bin / 'inotifyd').write_text(
+                '#!/bin/sh\nexec ' + shlex.quote(os.environ['KST_TEST_INOTIFY_BUSYBOX']) + ' inotifyd "$@"\n')
+        (self.bin / 'inotifyd').chmod(0o755)
         (self.state / 'config').mkdir(parents=True)
         (self.state / 'run').mkdir()
         with socket.socket() as sock:
@@ -54,6 +60,8 @@ class RuntimeBehaviorTests(unittest.TestCase):
         self.env = dict(os.environ, BUNDLE_DIR=str(self.bundle), TS_DIR=str(self.state), MODDIR=str(self.mod), FIXTURE_ROOT=str(self.root), PATH=str(self.bin) + ':' + os.environ['PATH'], KST_SHELL='/bin/sh', KST_CLI_TIMEOUT='1', KST_START_TIMEOUT='3', KST_STOP_TIMEOUT='1', KST_LOCK_TIMEOUT='2', KST_STAGED_DIR=str(self.root / 'staged'))
         self.scripts = self.bundle / 'tailscale/scripts'
         self.service = self.scripts / 'tailscale-service'
+        # Use the same controller path that inotifyd invokes on Android.
+        (self.mod / 'control.sh').write_text('#!/bin/sh\nexec "$KST_SHELL" "$BUNDLE_DIR/tailscale/scripts/tailscale-service" "$@"\n')
 
     def tearDown(self):
         self.run_command('stop', timeout=15)
@@ -105,7 +113,7 @@ class RuntimeBehaviorTests(unittest.TestCase):
         self.assertEqual('Running', result.stdout.strip())
 
     @unittest.skipUnless(shutil.which('mksh'), 'Install mksh for Android descriptor inheritance regression')
-    def test_android_mksh_inherits_control_and_supervisor_locks(self):
+    def test_android_mksh_inherits_control_and_inotify_locks(self):
         env = dict(self.env, KST_SHELL=shutil.which('mksh'))
         try:
             result = subprocess.run([env['KST_SHELL'], str(self.service), 'start'],
@@ -115,7 +123,7 @@ class RuntimeBehaviorTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertNotIn('Bad file descriptor', result.stderr)
         time.sleep(0.5)
-        self.assertEqual('running', self.status()['components']['supervisor'])
+        self.assertEqual('running', self.status()['components']['inotifyd'])
         stopped = subprocess.run([env['KST_SHELL'], str(self.service), 'stop'],
                                  env=env, capture_output=True, text=True, timeout=15)
         self.assertEqual(0, stopped.returncode, stopped.stdout + stopped.stderr)
@@ -130,7 +138,8 @@ class RuntimeBehaviorTests(unittest.TestCase):
     def test_stop_and_disable_work_with_invalid_configuration(self):
         self.start()
         self.set_config('MODE=invalid\n')
-        self.assertEqual(self.run_command('stop').returncode, 0)
+        stopped = self.run_command('stop')
+        self.assertEqual(stopped.returncode, 0, stopped.stdout + stopped.stderr)
         self.assertEqual(self.run_command('disable').returncode, 0)
         self.assertTrue((self.mod / 'disable').exists())
         status = self.status()
@@ -229,46 +238,43 @@ class RuntimeBehaviorTests(unittest.TestCase):
             proc.wait()
             proc.stdout.close()
 
-    def test_idle_supervisor_skips_repeated_summary_work_and_directory_writes(self):
+    def test_idle_processes_do_not_poll_query_or_write(self):
         scripts = self.bundle / 'scripts'
         scripts.mkdir()
         (scripts / 'status-summary.sh').write_text('#!/bin/sh\necho summary >> "$FIXTURE_ROOT/summaries"\n')
         (scripts / 'hot-finalize.sh').write_text('#!/bin/sh\necho finalize >> "$FIXTURE_ROOT/finalizations"\n')
         self.start()
-        deadline = time.monotonic() + 3
-        while not (self.root / 'summaries').exists() and time.monotonic() < deadline:
-            time.sleep(0.05)
-        self.assertTrue((self.root / 'summaries').exists())
         # Startup permission/lock setup has completed. Record persistent changes.
         time.sleep(0.3)
         before = {path: path.stat().st_ctime_ns for path in
                   [self.state, self.state / 'run', self.state / 'logs', self.state / 'config',
                    self.state / 'run/control.lock']}
         time.sleep(2.2)
-        self.assertEqual(['summary'], (self.root / 'summaries').read_text().splitlines())
+        self.assertFalse((self.root / 'summaries').exists())
         self.assertFalse((self.root / 'finalizations').exists())
         self.assertEqual(before, {path: path.stat().st_ctime_ns for path in before})
-        (self.mod / 'update').touch()
-        deadline = time.monotonic() + 3
-        while not (self.root / 'finalizations').exists() and time.monotonic() < deadline:
-            time.sleep(0.05)
-        self.assertTrue((self.root / 'finalizations').exists())
-        time.sleep(1.2)
-        self.assertEqual(['finalize'], (self.root / 'finalizations').read_text().splitlines())
+        for name in ['tailscaled-parent', 'web-parent']:
+            pid = (self.state / 'run' / f'{name}.pid').read_text().splitlines()[0]
+            children = Path(f'/proc/{pid}/task/{pid}/children').read_text().split()
+            executable = (self.state / 'run' / ('tailscaled.pid' if name == 'tailscaled-parent' else 'web.pid')).read_text().splitlines()[0]
+            self.assertEqual([executable], children, 'Idle parent must only wait for its executable')
 
-    def test_manager_disable_is_detected_without_restarting_on_enable(self):
+    def test_manager_disable_and_enable_apply_immediately(self):
         self.start()
         (self.mod / 'disable').touch()
         deadline = time.monotonic() + 6
-        while self.status()['components']['supervisor'] == 'running' and time.monotonic() < deadline:
+        while self.status()['components']['daemon'] == 'running' and time.monotonic() < deadline:
             time.sleep(0.1)
         status = self.status()
         self.assertEqual('disabled', status['lifecycle'])
-        self.assertTrue(all(value == 'stopped' for value in status['components'].values()))
+        self.assertEqual('running', status['components']['inotifyd'])
+        self.assertTrue(all(status['components'][key] == 'stopped' for key in ['daemon', 'web', 'dataPlane']))
         self.assertEqual('disabled', (self.state / 'run/lifecycle').read_text().strip())
         (self.mod / 'disable').unlink()
-        time.sleep(1.2)
-        self.assertEqual('stopped', self.status()['components']['daemon'])
+        deadline = time.monotonic() + 6
+        while self.status()['components']['daemon'] != 'running' and time.monotonic() < deadline:
+            time.sleep(0.1)
+        self.assertEqual('running', self.status()['components']['daemon'])
 
     def test_in_progress_migration_blocks_start_and_is_visible(self):
         (self.state / 'migration.pending').mkdir()
@@ -296,6 +302,55 @@ class RuntimeBehaviorTests(unittest.TestCase):
         finally:
             proc.terminate()
             proc.wait()
+
+    def test_replaced_executable_keeps_owned_process_and_legacy_records_valid(self):
+        directory = self.bin / 'replaceable'
+        directory.mkdir()
+        executable = directory / 'sleep'
+        shutil.copyfile(shutil.which('sleep'), executable)
+        executable.chmod(0o755)
+        proc = subprocess.Popen([str(executable), '30'])
+        try:
+            result = self.common(f'write_pid "$RUN_DIR/replaced.pid" {proc.pid} "{executable}" 30')
+            self.assertEqual(0, result.returncode, result.stderr)
+            record = self.state / 'run/replaced.pid'
+            self.assertEqual(6, len(record.read_text().splitlines()))
+            replacement = self.bin / 'replacement'
+            shutil.copyfile(shutil.which('sleep'), replacement)
+            replacement.chmod(0o755)
+            replacement.replace(executable)
+            self.assertTrue(str(Path(f'/proc/{proc.pid}/exe').readlink()).endswith(' (deleted)'))
+            result = self.common(f'owned_alive "$RUN_DIR/replaced.pid" "{executable}" 30')
+            self.assertEqual(0, result.returncode, result.stderr)
+            # beta.1 wrote five-line records. An upgrade must still stop those.
+            record.write_text('\n'.join(record.read_text().splitlines()[:5]) + '\n')
+            result = self.common(f'owned_alive "$RUN_DIR/replaced.pid" "{executable}" 30 && '
+                                 f'stop_owned "$RUN_DIR/replaced.pid" "{executable}" 30')
+            self.assertEqual(0, result.returncode, result.stderr)
+            proc.wait(timeout=3)
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                proc.wait(timeout=3)
+
+    def test_executable_inode_mismatch_retains_live_record(self):
+        proc = subprocess.Popen(['sleep', '30'])
+        try:
+            result = self.common(f'write_pid "$RUN_DIR/inode.pid" {proc.pid} sleep 30')
+            self.assertEqual(0, result.returncode, result.stderr)
+            record = self.state / 'run/inode.pid'
+            lines = record.read_text().splitlines()
+            lines[5] = '0:1'
+            record.write_text('\n'.join(lines) + '\n')
+            result = self.common('owned_alive "$RUN_DIR/inode.pid" sleep 30')
+            self.assertNotEqual(0, result.returncode)
+            result = self.common('stop_owned "$RUN_DIR/inode.pid" sleep 30')
+            self.assertNotEqual(0, result.returncode)
+            self.assertIsNone(proc.poll())
+            self.assertTrue(record.exists())
+        finally:
+            proc.terminate()
+            proc.wait(timeout=3)
 
     def test_failed_owned_stop_retains_record_and_returns_failure(self):
         proc = subprocess.Popen(['sleep', '30'])
@@ -445,24 +500,24 @@ class RuntimeBehaviorTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         result = self.common('with_control_lock true')
         self.assertEqual(result.returncode, 0, result.stderr)
-        for name in ['supervisor.pid', 'tailscaled.pid', 'web.pid']:
+        for name in ['inotifyd.pid', 'tailscaled.pid', 'web.pid']:
             pid = (self.state / 'run' / name).read_text().splitlines()[0]
             self.assertFalse(Path('/proc') .joinpath(pid, 'fd/9').exists(), name)
 
-    def test_only_supervisor_holds_singleton_lock(self):
+    def test_only_inotifyd_holds_singleton_lock(self):
         self.start()
         time.sleep(0.3)
-        supervisor = (self.state / 'run/supervisor.pid').read_text().splitlines()[0]
+        inotifyd = (self.state / 'run/inotifyd.pid').read_text().splitlines()[0]
         holders = []
         for proc in Path('/proc').iterdir():
             if not proc.name.isdigit():
                 continue
             try:
-                if any(fd.resolve() == self.state / 'run/supervisor.lock' for fd in (proc / 'fd').iterdir()):
+                if any(fd.resolve() == self.state / 'run/inotifyd.lock' for fd in (proc / 'fd').iterdir()):
                     holders.append(proc.name)
             except OSError:
                 pass
-        self.assertEqual(holders, [supervisor])
+        self.assertEqual(holders, [inotifyd])
 
     def test_background_processes_survive_callers_process_group_termination(self):
         ready = self.root / 'caller-ready'
@@ -477,7 +532,7 @@ class RuntimeBehaviorTests(unittest.TestCase):
             while not ready.exists() and caller.poll() is None and time.monotonic() < deadline:
                 time.sleep(0.05)
             self.assertTrue(ready.exists(), 'Caller failed to start runtime')
-            for name in ['supervisor', 'tailscaled', 'web', 'tailscaled-log', 'web-log']:
+            for name in ['inotifyd', 'tailscaled-parent', 'web-parent', 'tailscaled-log', 'web-log']:
                 pid = int((self.state / 'run' / f'{name}.pid').read_text().splitlines()[0])
                 self.assertEqual(pid, os.getsid(pid), name)
                 self.assertEqual(pid, os.getpgid(pid), name)
@@ -486,7 +541,7 @@ class RuntimeBehaviorTests(unittest.TestCase):
             os.killpg(caller.pid, signal.SIGKILL)
             caller.wait(timeout=3)
             status = self.status()
-            for name in ['supervisor', 'daemon', 'web']:
+            for name in ['inotifyd', 'daemon', 'web']:
                 self.assertEqual('running', status['components'][name], name)
         finally:
             if caller.poll() is None:
@@ -501,9 +556,9 @@ class RuntimeBehaviorTests(unittest.TestCase):
         wrapper.chmod(0o755)
         self.start()
         status = self.status()
-        for name in ['supervisor', 'daemon', 'web']:
+        for name in ['inotifyd', 'daemon', 'web']:
             self.assertEqual('running', status['components'][name], name)
-        for name in ['supervisor', 'tailscaled', 'web']:
+        for name in ['inotifyd', 'tailscaled-parent', 'web-parent']:
             pid = int((self.state / 'run' / f'{name}.pid').read_text().splitlines()[0])
             self.assertEqual(pid, os.getsid(pid), name)
         self.assertEqual(0, self.run_command('stop').returncode)
@@ -533,16 +588,15 @@ escape_app_cgroups "$$"'''))
         self.assertEqual(0, self.run_command('stop').returncode)
         self.assertFalse((self.state / 'run/tailscaled.sock').exists())
 
-    def test_supervisor_launch_timeout_rolls_back_started_components(self):
+    def test_inotify_launch_timeout_prevents_runtime_start(self):
         launcher = self.scripts / 'tailscale-launch'
         launcher.write_text(launcher.read_text().replace(
-            'escape_app_cgroups "$$"', 'if [ "$name" = supervisor ]; then sleep 3; fi\nescape_app_cgroups "$$"'))
+            'escape_app_cgroups "$$"', 'if [ "$name" = inotifyd ]; then sleep 3; fi\nescape_app_cgroups "$$"'))
         result = self.run_command('start', env=dict(self.env, KST_START_TIMEOUT='2'))
         self.assertNotEqual(0, result.returncode)
         time.sleep(3.2)
         status = self.status()
-        self.assertEqual('failed', status['lifecycle'])
-        for name in ['supervisor', 'daemon', 'web']:
+        for name in ['inotifyd', 'daemon', 'web']:
             self.assertEqual('stopped', status['components'][name], name)
         self.assertEqual([], list((self.state / 'run').glob('*.launch*')))
 
@@ -661,7 +715,7 @@ case "$mode" in'''))
         self.env['KST_BUSYBOX'] = busybox_for_runtime(self.root / 'busybox')
         self.start()
         self.assertEqual(0, self.run_command('web-restart').returncode)
-        for name in ['supervisor', 'tailscaled', 'web', 'tailscaled-log', 'web-log']:
+        for name in ['inotifyd', 'tailscaled-parent', 'web-parent', 'tailscaled-log', 'web-log']:
             pid = int((self.state / 'run' / f'{name}.pid').read_text().splitlines()[0])
             self.assertEqual(pid, os.getsid(pid), name)
             self.assertEqual(pid, os.getpgid(pid), name)
@@ -673,7 +727,7 @@ case "$mode" in'''))
             'elif command -v setsid >/dev/null 2>&1; then', 'elif false; then'))
         self.env['KST_BUSYBOX'] = str(self.bin / 'missing-busybox')
         self.start()
-        self.assertEqual('running', self.status()['components']['supervisor'])
+        self.assertEqual('running', self.status()['components']['inotifyd'])
         self.assertIn('setsid unavailable', (self.state / 'logs/supervisor.log').read_text())
 
     def test_launch_preserves_environment_and_records_context(self):
@@ -681,45 +735,36 @@ case "$mode" in'''))
                      ['HOME', 'TMPDIR', 'TEMP', 'TMP', 'XDG_CACHE_HOME']}
         self.env.update(inherited)
         self.start()
-        for name in ['supervisor', 'tailscaled', 'web']:
+        for name in ['inotifyd', 'tailscaled-parent', 'web-parent']:
             pid = int((self.state / 'run' / f'{name}.pid').read_text().splitlines()[0])
             environment = dict(item.split(b'=', 1) for item in
                                Path(f'/proc/{pid}/environ').read_bytes().split(b'\0') if b'=' in item)
             for key, value in inherited.items():
                 self.assertEqual(value.encode(), environment[key.encode()])
         log = (self.state / 'logs/supervisor.log').read_text()
-        for name in ['supervisor', 'tailscaled', 'web']:
+        for name in ['inotifyd', 'tailscaled', 'web']:
             self.assertIn(f'Launch {name} pid=', log)
         self.assertIn('cgroups=', log)
 
-    def test_orphaned_supervisor_pass_cannot_stop_new_runtime(self):
+    def test_blocked_old_parent_cannot_restart_after_stop_and_new_start(self):
         import fcntl
         self.env['KST_LOCK_TIMEOUT'] = '10'
         self.start()
-        supervisor = int((self.state / 'run/supervisor.pid').read_text().splitlines()[0])
+        parent = int((self.state / 'run/tailscaled-parent.pid').read_text().splitlines()[0])
+        daemon = int((self.state / 'run/tailscaled.pid').read_text().splitlines()[0])
         lock = self.state / 'run/control.lock'
         with lock.open('w') as handle:
             fcntl.flock(handle, fcntl.LOCK_EX)
-            child = None
-            deadline = time.monotonic() + 3
-            while child is None and time.monotonic() < deadline:
-                children = Path(f'/proc/{supervisor}/task/{supervisor}/children').read_text().split()
-                for pid in children:
-                    try:
-                        if b'tailscale-supervisor' in Path(f'/proc/{pid}/cmdline').read_bytes():
-                            child = int(pid)
-                            break
-                    except OSError:
-                        pass
-                time.sleep(0.02)
-            self.assertIsNotNone(child, 'Supervisor did not enter its blocked control pass')
-            os.kill(supervisor, signal.SIGKILL)
-            (self.state / 'run/supervisor.pid').unlink()
+            os.kill(daemon, signal.SIGKILL)
+            time.sleep(0.3)
+            # Revoke intent while the old parent is blocked in flock.
             (self.state / 'run/wanted').write_text('0\n')
-        time.sleep(0.6)
-        self.assertTrue((self.state / 'run/tailscaled.sock').exists(),
-                        'An orphaned supervisor pass removed the live daemon socket')
-        self.assertEqual('running', self.status()['components']['daemon'])
+        self.assertEqual(0, self.run_command('stop').returncode)
+        self.start()
+        replacement = (self.state / 'run/tailscaled.pid').read_text()
+        time.sleep(1.3)
+        self.assertEqual(replacement, (self.state / 'run/tailscaled.pid').read_text())
+        self.assertFalse(Path(f'/proc/{parent}').exists() and Path(f'/proc/{parent}/stat').read_text().split()[2] != 'Z')
 
     def test_truthful_status_address_routes_health_and_secret_projection(self):
         self.start()
@@ -850,7 +895,8 @@ case "$mode" in'''))
         (self.root / 'netfilter-final-fail').touch()
         self.write_status(backend='NeedsLogin', peers=False)
         self.assertNotEqual(0, self.run_command('start').returncode)
-        self.assertTrue(all(value == 'stopped' for value in self.status()['components'].values()))
+        status = self.status()
+        self.assertTrue(all(status['components'][key] == 'stopped' for key in ['daemon', 'web', 'dataPlane']))
         self.assertFalse((self.state / 'run/tailscaled.pid').exists())
         self.assertFalse((self.state / 'run/tailscaled-log.pid').exists())
         modes = [json.loads(line)['tun'] for line in (self.root / 'daemon-modes').read_text().splitlines()]
@@ -899,7 +945,7 @@ case "$mode" in'''))
             self.assertNotEqual(0, self.run_command('start').returncode, setting)
         self.assertFalse((self.root / 'starts').exists())
 
-    def test_long_idle_timer_is_reaped_when_stopping_supervisor(self):
+    def test_parent_wait_is_interruptible_in_supported_shells(self):
         shells = ['/bin/sh', shutil.which('mksh')]
         if shutil.which('busybox'):
             ash = self.bin / 'ash-shell'
@@ -914,14 +960,13 @@ case "$mode" in'''))
                 env = dict(self.env, KST_SHELL=shell)
                 self.assertEqual(0, self.run_command('start', env=env).returncode)
                 time.sleep(1)
-                pid = int((self.state / 'run/supervisor.pid').read_text().splitlines()[0])
+                pid = int((self.state / 'run/tailscaled-parent.pid').read_text().splitlines()[0])
                 children = Path(f'/proc/{pid}/task/{pid}/children').read_text().split()
-                # mksh/ash may implement sleep in a forked shell process.
-                timers = children
-                self.assertTrue(timers)
+                self.assertEqual(1, len(children))
+                started = time.monotonic()
                 self.assertEqual(0, self.run_command('stop', env=env).returncode)
-                for timer in timers:
-                    self.assertFalse(Path(f'/proc/{timer}').exists())
+                self.assertLess(time.monotonic() - started, 5)
+                self.assertEqual('stopped', self.status()['components']['daemon'])
 
     def test_running_android_does_not_treat_mark_probe_as_login_failure(self):
         (self.root / 'android-runtime').touch()
@@ -1060,7 +1105,8 @@ case "$mode" in'''))
             if not proc.name.isdigit():
                 continue
             try:
-                if str(self.bin / 'tailscaled').encode() in (proc / 'cmdline').read_bytes():
+                arguments = (proc / 'cmdline').read_bytes().split(b'\0')
+                if str(self.bin / 'tailscaled').encode() in arguments and str(self.scripts / 'tailscale-process').encode() not in arguments:
                     live.append(proc.name)
             except OSError:
                 pass

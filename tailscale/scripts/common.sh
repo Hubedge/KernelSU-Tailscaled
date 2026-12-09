@@ -24,6 +24,11 @@ DAEMON_SCRIPT="$SCRIPT_DIR/tailscale-daemon"
 WEB_SCRIPT="$SCRIPT_DIR/tailscale-web"
 TUNNEL_SCRIPT="$SCRIPT_DIR/tailscale-tunnel"
 SUPERVISOR_PID="$RUN_DIR/supervisor.pid"
+PROCESS_SCRIPT="$SCRIPT_DIR/tailscale-process"
+INOTIFY_SCRIPT="$SCRIPT_DIR/tailscale-inotify"
+INOTIFY_HANDLER="$SCRIPT_DIR/tailscale-inotify-handler"
+INOTIFY_PID="$RUN_DIR/inotifyd.pid"
+KST_SERVICE_DIR=${KST_SERVICE_DIR:-/data/adb/service.d}
 DAEMON_PID="$RUN_DIR/tailscaled.pid"
 WEB_PID="$RUN_DIR/web.pid"
 TUNNEL_PID="$RUN_DIR/tunnel.pid"
@@ -99,7 +104,7 @@ with_control_lock() (
 bounded() (
   local seconds="$1"
   shift
-  exec 9>&- 8>&-
+  exec 9>&- 8>&- 7>&-
   unset KST_LOCK_HELD
   if [ -x "$KST_BUSYBOX" ]; then exec "$KST_BUSYBOX" timeout -s KILL "$seconds" "$@"; fi
   exec timeout -s KILL "$seconds" "$@"
@@ -260,12 +265,23 @@ process_arguments() (
 )
 
 pid_matches() {
-  local pid="$1" expected="$2" required_arg="${3:-}" start="${4:-}" executable="${5:-}" current arguments
+  local pid="$1" expected="$2" required_arg="${3:-}" start="${4:-}" executable="${5:-}" inode="${6:-}" current arguments actual_executable
   case "$pid" in '' | *[!0-9]*) return 1 ;; esac
   [ -r "/proc/$pid/cmdline" ] || return 1
   current=$(process_starttime "$pid") || return 1
   if [ -n "$start" ]; then [ "$current" = "$start" ] || return 1; fi
-  if [ -n "$executable" ]; then [ "$(readlink "/proc/$pid/exe")" = "$executable" ] || return 1; fi
+  if [ -n "$executable" ]; then
+    actual_executable=$(readlink "/proc/$pid/exe") || return 1
+    if [ "$actual_executable" != "$executable" ]; then
+      # Root managers atomically replace BusyBox during normal operation. Linux
+      # then appends this suffix to the old executable's /proc symlink. The
+      # running process has not changed: retain starttime, argv and inode checks.
+      [ -n "$start" ] && [ "$actual_executable" = "$executable (deleted)" ] || return 1
+    fi
+  fi
+  if [ -n "$inode" ]; then
+    [ "$(stat -Lc '%d:%i' "/proc/$pid/exe" 2>/dev/null)" = "$inode" ] || return 1
+  fi
   arguments=$(process_arguments "$pid" "$expected" "$required_arg" 2>/dev/null) || return 1
   case "$arguments" in
     '1 1') ;;
@@ -277,7 +293,7 @@ pid_matches() {
 }
 
 write_pid() {
-  local pid_file="$1" pid="$2" expected="$3" required_arg="${4:-}" original_start="${5:-}" start executable count=0
+  local pid_file="$1" pid="$2" expected="$3" required_arg="${4:-}" original_start="${5:-}" start executable inode count=0
   while ! pid_matches "$pid" "$expected" "$required_arg" "$original_start"; do
     [ "$count" -lt 20 ] || return 1
     sleep 0.05
@@ -285,22 +301,25 @@ write_pid() {
   done
   start=$(process_starttime "$pid")
   executable=$(readlink "/proc/$pid/exe")
-  [ -n "$start" ] && [ -n "$executable" ] || return 1
+  inode=$(stat -Lc '%d:%i' "/proc/$pid/exe" 2>/dev/null)
+  [ -n "$start" ] && [ -n "$executable" ] && [ -n "$inode" ] || return 1
   [ -z "$original_start" ] || [ "$start" = "$original_start" ] || return 1
-  printf '%s\n' "$pid" "$start" "$executable" "$expected" "$required_arg" > "$pid_file.new"
+  pid_matches "$pid" "$expected" "$required_arg" "$start" "$executable" "$inode" || return 1
+  printf '%s\n' "$pid" "$start" "$executable" "$expected" "$required_arg" "$inode" > "$pid_file.new"
   mv -f "$pid_file.new" "$pid_file"
 }
 
 owned_alive() {
-  local file="$1" expected="$2" required="${3:-}" pid start executable identity recorded_arg
+  local file="$1" expected="$2" required="${3:-}" pid start executable identity recorded_arg inode
   [ -r "$file" ] || return 1
   {
     IFS= read -r pid && IFS= read -r start && IFS= read -r executable &&
-      IFS= read -r identity && IFS= read -r recorded_arg
+    IFS= read -r identity && IFS= read -r recorded_arg &&
+      { IFS= read -r inode || inode=; }
   } < "$file" || return 1
   case "$start" in '' | *[!0-9]*) return 1 ;; esac
   [ -n "$executable" ] && [ "$identity" = "$expected" ] && [ "$recorded_arg" = "$required" ] || return 1
-  pid_matches "$pid" "$expected" "$required" "$start" "$executable"
+  pid_matches "$pid" "$expected" "$required" "$start" "$executable" "$inode"
 }
 
 cached_owned_alive() {
@@ -407,7 +426,7 @@ spawn_background() {
   LAUNCHED_HANDOFF=
   cancel_pending_background "$name" || return 1
   handoff=$(mktemp -d "$RUN_DIR/$name.launch.XXXXXX") || return 1
-  (exec 9>&- 8>&-; unset KST_LOCK_HELD; trap '' HUP
+  (exec 9>&- 8>&- 7>&-; unset KST_LOCK_HELD; trap '' HUP
     exec "$KST_SHELL" "$LAUNCH_SCRIPT" "$name" "$mode" "$stream" "$handoff" "$@"
   ) </dev/null >/dev/null 2>&1 &
   # setsid may fork when its caller is a process-group leader. The launcher
@@ -456,8 +475,9 @@ record_background() {
 }
 
 launch_logged() {
-  local name="$1" record="$2" identity="$3" required="$4" fifo logger_handoff child_handoff
+  local name="$1" record="$2" identity="$3" required="$4" fifo logger_handoff child_handoff deadline
   shift 4
+  stop_process_parent "$name" || return 1
   fifo="$RUN_DIR/$name.fifo"
   stop_owned "$record" "$identity" "$required" || return 1
   stop_owned "$RUN_DIR/$name-log.pid" "$SCRIPT_DIR/log-filter.awk" || return 1
@@ -469,19 +489,54 @@ launch_logged() {
     spawn_background "$name-log" input "$fifo" awk -v persistent=1 -v destination="$LOG_DIR/$name.log" -f "$SCRIPT_DIR/log-filter.awk" || return 1
   fi
   logger_handoff=$LAUNCHED_HANDOFF
-  if ! spawn_background "$name" output "$fifo" "$@"; then
+  if ! spawn_background "$name" quiet /dev/null "$KST_SHELL" "$PROCESS_SCRIPT" "$name" "$fifo" "$record" "$identity" "$required" "${KST_PROCESS_RECOVERY:-true}" "$@"; then
     cancel_background "$logger_handoff" && rm -f "$fifo"
     return 1
   fi
   child_handoff=$LAUNCHED_HANDOFF
-  if ! record_background "$child_handoff" "$record" "$identity" "$required" ||
+  if ! record_background "$child_handoff" "$RUN_DIR/$name-parent.pid" "$PROCESS_SCRIPT" "$name" ||
     ! record_background "$logger_handoff" "$RUN_DIR/$name-log.pid" "$SCRIPT_DIR/log-filter.awk"; then
     cancel_background "$child_handoff"
     cancel_background "$logger_handoff"
+    stop_process_parent "$name"
     stop_owned "$record" "$identity" "$required"
     stop_logger "$name"
     return 1
   fi
+  deadline=$(($(date +%s) + KST_START_TIMEOUT))
+  until owned_alive "$record" "$identity" "$required"; do
+    if ! owned_alive "$RUN_DIR/$name-parent.pid" "$PROCESS_SCRIPT" "$name" ||
+      [ "$(date +%s)" -ge "$deadline" ]; then
+      stop_process_parent "$name"
+      stop_owned "$record" "$identity" "$required"
+      stop_logger "$name"
+      return 1
+    fi
+    sleep 0.05
+  done
+}
+
+stop_process_parent() {
+  rm -f "$RUN_DIR/$1-committed" "$RUN_DIR/$1-recovery-failure"
+  stop_owned "$RUN_DIR/$1-parent.pid" "$PROCESS_SCRIPT" "$1"
+}
+
+commit_process() {
+  read_pid "$RUN_DIR/$1-parent.pid" > "$RUN_DIR/$1-committed"
+}
+
+inotify_health() { owned_alive "$INOTIFY_PID" "$INOTIFY_HANDLER" "$MODDIR"; }
+inotify_stop() { stop_owned "$INOTIFY_PID" "$INOTIFY_HANDLER" "$MODDIR"; }
+inotify_start() {
+  inotify_health && return 0
+  inotify_stop || return 1
+  [ -f "$RUN_DIR/module-state" ] || remember_module_state
+  spawn_background inotifyd quiet /dev/null "$KST_SHELL" "$INOTIFY_SCRIPT" || return 1
+  record_background "$LAUNCHED_HANDOFF" "$INOTIFY_PID" "$INOTIFY_HANDLER" "$MODDIR"
+}
+
+remember_module_state() {
+  if module_disabled; then printf 'disabled\n'; else printf 'enabled\n'; fi > "$RUN_DIR/module-state"
 }
 
 stop_logger() {

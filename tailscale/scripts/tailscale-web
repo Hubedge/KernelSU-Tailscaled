@@ -5,6 +5,7 @@ SCRIPT_DIR=${0%/*}
 
 web_health() { web_running && tcp_ready "$WEB_LISTEN"; }
 web_stop() {
+  stop_process_parent web || return 1
   stop_owned "$WEB_PID" "$TAILSCALE_BIN" "--socket=$SOCKET_FILE" || return 1
   stop_logger web
 }
@@ -18,7 +19,7 @@ web_start() {
   launch_logged web "$WEB_PID" "$TAILSCALE_BIN" "--socket=$SOCKET_FILE" "$TAILSCALE_BIN" --socket="$SOCKET_FILE" web --listen="$WEB_LISTEN" || return 1
   local deadline=$(($(date +%s) + KST_START_TIMEOUT))
   while [ "$(date +%s)" -lt "$deadline" ]; do
-    web_health && return 0
+    if web_health; then commit_process web; return $?; fi
     web_running || break
     sleep 0.2
   done

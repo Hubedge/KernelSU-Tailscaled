@@ -22,7 +22,7 @@ kst_process_uses_root() (
         fi
         case "$argument" in "$root/"*)
           case "${argument##*/}" in
-            tailscale|tailscaled|tailscale-supervisor|tailscale-daemon|tailscale-web|tailscale-tunnel|hev-socks5-tunnel) exit 0 ;;
+            tailscale|tailscaled|tailscale-supervisor|tailscale-process|tailscale-daemon|tailscale-web|tailscale-tunnel|hev-socks5-tunnel) exit 0 ;;
           esac ;;
         esac
       done
