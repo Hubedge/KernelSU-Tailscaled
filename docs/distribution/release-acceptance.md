@@ -35,7 +35,8 @@ git push origin v2.1.1
 
 The tag workflow runs the checks, builds universal, ARM, and ARM64 packages in
 `dist/` on the GitHub Actions Ubuntu runner, and verifies reproducible bytes.
-It uploads the ZIPs as a workflow artifact. The preparation job downloads those
+It uploads each ZIP as a separate workflow artifact so each variant can be
+downloaded individually. The preparation job downloads those
 verified artifacts into its own `dist/`, checks their provenance, uploads them
 to a draft, and verifies their digests. The preparation job uses the
 `source-release` environment; any protection rules configured there apply.

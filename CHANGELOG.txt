@@ -25,6 +25,8 @@ v2.1.0 (unreleased)
   KernelSU catalog metadata source.
 - Prepare verified release drafts in CI for maintainer review and manual
   publication. Verify immutable releases and asset attestations after publication.
+- Upload universal, ARM, and ARM64 packages as separate GitHub Actions artifacts
+  so each variant can be downloaded individually.
 - Retain module, bundled binary, and WebUI dependency license notices.
 
 Known limitation: Android native policy routing can conflict with netd or Mihomo
