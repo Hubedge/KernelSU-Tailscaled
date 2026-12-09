@@ -1,0 +1,64 @@
+# Development
+
+## Tests and builds
+
+Run the Python runtime, install, package, and release tests from the repository
+root:
+
+```sh
+python3 -m unittest discover -s tests -v
+```
+
+Run frontend checks and rebuild the committed WebUI:
+
+```sh
+cd webroot-src
+npm ci
+npm run typecheck
+npm test
+npm run build
+npm run test:browser
+cd ..
+```
+
+Build and verify release packages:
+
+```sh
+sh scripts/build-release.sh --output dist
+python3 scripts/verify-package.py --zip dist/KernelSU-Tailscaled-vVERSION.zip --arch all
+```
+
+Use the exact generated ZIP name and matching architecture (`all`, `arm`, or
+`arm64`). Runtime and lifecycle behavior tests need Linux or WSL; Windows-only
+unit runs skip those cases. CI also checks shell syntax, ShellCheck, browser
+behavior, all three package variants, and reproducible package bytes.
+
+## Binary dependencies
+
+`files/binaries.json` pins upstream versions, download URLs, and archive hashes.
+`files/manifest.sha256` pins the final payloads and `files/VERSION.txt`.
+Executables are not stored in Git. The build fetches and verifies dependencies
+into the ignored `.binary-cache/` directory; packages include binaries for
+offline installation.
+
+After a successful online build, build from verified cache without network:
+
+```sh
+sh scripts/build-release.sh --offline --output dist
+```
+
+Use `--cache-dir PATH` to choose a separate cache. For provenance, pin updates,
+and cache recovery, see [binary dependencies](distribution/binary-dependencies.md).
+
+## Documentation upkeep
+
+Update `CHANGELOG.txt` for user-visible unreleased changes. Release-specific notes
+belong in `docs/releases/vVERSION.md`; the publication workflow uses that file
+when present and falls back to `CHANGELOG.txt`. Record device results in a
+verification file only when the exact artifact, evidence, and limitations are
+useful beyond the change itself.
+
+Release publication and maintainer acceptance requirements are in
+[`distribution/release-acceptance.md`](distribution/release-acceptance.md).
+The store workflow and its required protected environment, token, and enable
+switch are defined in `.github/workflows/store-publish.yml`.

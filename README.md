@@ -1,259 +1,73 @@
-[![WayneShao - KernelSU-Tailscaled](https://img.shields.io/static/v1?label=WayneShao&message=KernelSU-Tailscaled&color=blue&logo=github)](https://github.com/WayneShao/KernelSU-Tailscaled)
 [![Publish Verified Source Release](https://github.com/WayneShao/KernelSU-Tailscaled/actions/workflows/publish-source.yml/badge.svg)](https://github.com/WayneShao/KernelSU-Tailscaled/actions/workflows/publish-source.yml)
-[![Total downloads](https://img.shields.io/github/downloads/WayneShao/KernelSU-Tailscaled/total)](https://github.com/WayneShao/KernelSU-Tailscaled/releases)
 [![Latest stable release](https://img.shields.io/github/v/release/WayneShao/KernelSU-Tailscaled?color=blue)](https://github.com/WayneShao/KernelSU-Tailscaled/releases/latest)
 [![Open issues](https://img.shields.io/github/issues/WayneShao/KernelSU-Tailscaled)](https://github.com/WayneShao/KernelSU-Tailscaled/issues)
 
 # KernelSU-Tailscaled
 
 Run the official Tailscale daemon on rooted Android without occupying Android's
-VPN slot. KernelSU-first module with a local WebUI, serialized lifecycle control,
-diagnostic health checks, explicit legacy migration, and verified runtime updates.
+VPN slot. This KernelSU-first module provides an isolated runtime, local status
+dashboard, lifecycle controls, and verified Tailscale engine updates.
 
-**[2.0.5 is the current stable release](https://github.com/WayneShao/KernelSU-Tailscaled/releases/latest).**
-The legacy Magisk-Tailscaled v1 release and update channel are retired. Only the
-`kernelsu-tailscaled` module line is maintained. Official store review is separate.
-This is an independent continuation of `ryukora/Magisk-Tailscaled`, not an official
-Tailscale or KernelSU product. The module bundles official upstream Tailscale
-binaries; this project maintains the Android module integration.
+This is an independent continuation of
+[ryukora/Magisk-Tailscaled](https://github.com/ryukora/Magisk-Tailscaled), not
+an official Tailscale or KernelSU product. The module bundles official upstream
+Tailscale binaries and maintains the Android integration.
 
-## Identity And Compatibility
+## Compatibility
 
 | Item | Value |
 | --- | --- |
 | Module ID | `kernelsu-tailscaled` |
-| Source | [WayneShao/KernelSU-Tailscaled](https://github.com/WayneShao/KernelSU-Tailscaled) |
-| Persistent data | `/data/adb/kernelsu-tailscaled` |
-| Legacy ID | `magisk-tailscaled` |
-| Legacy data | `/data/adb/tailscale`, read only by explicit migration |
 | Architectures | ARM and ARM64 |
 | Primary manager | KernelSU with WebUI support |
+| Persistent data | `/data/adb/kernelsu-tailscaled` |
+| Legacy ID | `magisk-tailscaled` |
+| Legacy data | `/data/adb/tailscale` (read only during explicit migration) |
 
-ARM64 testing targets are the maintainer's OnePlus PKX110 and Xiaomi nezha.
-Host tests and package validation do not establish broad Android, Magisk,
-APatch, or userspace-tunnel compatibility. See the verification record
-under `docs/verification` for actual results and remaining limits.
+Device testing targets the maintainer's OnePlus PKX110 and Xiaomi nezha. Package
+validation and host tests do not establish broad Android, Magisk, APatch, or
+userspace-tunnel compatibility. See the [release notes](docs/releases/) and
+their linked verification records for tested scope.
 
-## Install And Activate
+## Install
 
-1. Obtain a ZIP from the [current release](https://github.com/WayneShao/KernelSU-Tailscaled/releases/latest).
-   The universal ZIP includes both architectures; an ARM64-only ZIP is also built.
-2. Install the ZIP through KernelSU Manager, or `ksud module install ZIP`.
-   The installer verifies the complete bundle, switches the owned runtime, and
-   publishes the KernelSU WebUI and Action entrypoints. Existing v2 login and
-   configuration are preserved. No post-install patch script is needed.
-3. Installation starts the new runtime immediately unless an old login still
-   requires explicit migration. No script requests or performs an Android reboot.
-4. For a fresh identity, open the official local panel
-   to sign in. For an existing legacy identity, follow the migration below.
+1. Download the universal ZIP, or an ARM64 ZIP, from the
+   [latest stable release](https://github.com/WayneShao/KernelSU-Tailscaled/releases/latest).
+2. Install it through KernelSU Manager or `ksud module install ZIP`.
+3. Open the module dashboard and use the official local panel to sign in.
 
-Hot installation switches scripts and binaries together and publishes the
-complete manager view from that same ZIP. Reopen an already-open Details page
-to load its new assets. Normal KernelSU module promotion remains compatible with
-the selected runtime. **Apply staged runtime** is also available for a staged
-candidate; routine ZIP installation does not need that extra step.
+The installer verifies and activates the complete runtime. Existing v2 login
+state and configuration are preserved. No post-install patch or Android reboot
+is required. Reopen an already-open Details page after installing to load its
+updated assets.
 
-## Update The Tailscale Engine
+For an old `magisk-tailscaled` login, stop and disable the old module first, then
+use **Migrate legacy identity** in the new module. Migration is explicit,
+copy-only, and leaves the old data untouched. See the
+[usage guide](docs/usage.md#legacy-migration).
 
-Open **Tailscale engine update** in Details. Check for an official stable
-version, download and verify it, then apply when ready. Downloading does not
-interrupt the service; applying briefly restarts it while retaining your login
-and settings. No Android reboot is requested.
+## Use and updates
 
-Downloads use the official HTTPS server and its SHA-256 checksum. Failed
-activation restores the previous engine and saved identity. Pending recovery
-respects a later stop/disable. Updated engines persist across module installs
-and boot; a newer bundled engine takes precedence. See the
-[v2.0.5 release notes](docs/releases/v2.0.5.md) for validation and limits.
+The dashboard reports runtime status and health; local checks do not prove
+end-to-end peer reachability. Native Android mode defaults to
+`NETFILTER_MODE=off`. Subnet and exit routes therefore need separately configured
+forwarding/NAT, or an explicit choice to enable upstream netfilter management.
+The full configuration reference, route implications, and troubleshooting steps
+are in the [usage guide](docs/usage.md).
 
-## Migrate An Existing Login
+To update Tailscale, open **Tailscale engine update**, check for an official
+stable version, download and verify it, then explicitly apply it. Applying briefly
+restarts the service while preserving login and settings; it does not reboot
+Android. See the [v2.0.5 release notes](docs/releases/v2.0.5.md).
 
-Existing `kernelsu-tailscaled` installations, including beta.5, install the current release
-normally and keep their login state. No migration is needed within this module ID.
+## Development
 
-The old `magisk-tailscaled` ID is retired. Its `update.json` endpoint has been
-removed; it does not offer an automatic cross-ID upgrade. The following is a
-one-time procedure for retained legacy data, not a maintained v1 upgrade channel.
+Start with [AGENTS.md](AGENTS.md) for repository-specific constraints and
+verification pointers. The [development guide](docs/development.md) covers tests,
+WebUI builds, package creation, and pinned binary updates. Release history is in
+[CHANGELOG.txt](CHANGELOG.txt).
 
-1. Stop the legacy Tailscale service explicitly, then disable the legacy module.
-   Do not uninstall it with a legacy uninstall script that deletes its identity.
-2. Invoke **Migrate legacy identity** in the new module or run its control entry
-   with `migrate-legacy`. The module verifies that old/new daemons and watchers are
-   stopped before proceeding.
-3. Migration copies the identity and validated configuration; it never moves,
-   deletes, replaces, or logs the legacy state. Existing destination identity or
-   unrelated configuration is preserved and causes the operation to stop.
-4. Enable the new module explicitly. Migration itself leaves it stopped, even
-   across a subsequent boot. Existing hostname, DNS, route and exit preferences
-   are retained. No duplicate identity should run in the old module concurrently.
-
-An interrupted migration keeps a hash-checked journal. Repeating migration
-resumes only matching transaction-owned data; changed destination content is
-preserved for inspection. `migration-status` distinguishes incomplete migration,
-awaiting enable, existing destination, and absent legacy state.
-
-## Runtime And Configuration
-
-Persistent identity, configuration and logs are separate from manager files.
-Complete checked generations live under `releases/`; `current` selects the active
-generation and `previous` records the prior one. Activation rejects engine
-downgrades. Failed activation can automatically restore a prior generation only
-when its engine version is identical; arbitrary state-format rollback is not
-promised. Generations are retained for diagnosis, not automatically pruned.
-
-Background services use separate sessions and leave manager-specific cgroups
-where permitted. Launch and cgroup warnings appear in `logs/supervisor.log`.
-
-`config/module.conf` is parsed as data, never sourced as shell code:
-
-```ini
-MODE=native
-TUN_NAME=tailscale0
-TAILSCALE_PORT=41641
-WEB_LISTEN=127.0.0.1:8088
-WEB_AUTOSTART=false
-NETFILTER_MODE=off
-SOCKS_LISTEN=127.0.0.1:1055
-CONTROL_PROXY=
-DEVICE_HOSTNAME=
-RESTART_BACKOFF_MAX=60
-```
-
-The runtime uses filesystem and child-exit events instead of periodic process
-checks. `inotifyd` detects changes to KernelSU's `disable` and `remove` files.
-Each executable has a parent shell blocked in `wait`; an unexpected exit triggers
-recovery with exponential backoff capped by `RESTART_BACKOFF_MAX`. Recovery stops
-after five attempts until an explicit Restart. Five minutes of continuous
-operation resets the attempt count. Explicit Stop revokes recovery permission.
-Existing `SUPERVISOR_INTERVAL` and `SUMMARY_INTERVAL` settings remain accepted for
-configuration compatibility but no longer schedule work.
-
-Installation adds the owned boot script
-`/data/adb/service.d/kernelsu-tailscaled.sh`. It starts `inotifyd` after Android
-boot completes even when the module is disabled, allowing the KernelSU switch to
-start the runtime later without rebooting. `inotifyd` stays running after Stop or
-Disable; uninstall stops it and removes the owned script. This supports
-switching after a boot that began with the module disabled.
-KernelSU safe mode controls whether the boot script executes.
-
-The module-list description refreshes on lifecycle and recovery events, with no
-periodic refresh. WebUI reads live status.
-
-The official loopback web panel starts when opened from the dashboard. Its
-intentional absence is healthy and saves the web process and its log reader.
-Once requested, its parent handles unexpected exits until runtime stop/restart, or
-`control.sh web-stop`. Set `WEB_AUTOSTART=true` for the previous boot behavior.
-The dashboard shows an unused panel as “按需启动”. Log readers block on their
-pipes and flush bounded, redacted output without reopening the file per line.
-
-Android native mode defaults to `NETFILTER_MODE=off`. Startup applies and
-verifies this preference through the official CLI in a temporary userspace
-daemon before starting native TUN, then verifies it again before completing
-startup. This also handles fresh profiles whose preferences are memory-only
-until login. Verification failure blocks startup. The native engine cleans up
-stale Tailscale firewall hooks; no firewall-repair loop is added.
-
-With netfilter off, the module does not provide forwarding/NAT for advertised
-subnet or exit routes; those require separate configuration or opting back in.
-Set `NETFILTER_MODE=on` to opt into upstream firewall management at the next
-restart. Userspace mode and non-Android hosts retain their preferences. Other
-saved settings are preserved. The dashboard reports advertised routes and
-netfilter preference mismatches; restart reapplies the configured mode.
-Netfilter mode persists in Tailscale state across module downgrades too.
-Linux policy rules `5210–5270` and their fwmarks remain for the
-[Android routing follow-up](https://github.com/Hubedge/KernelSU-Tailscaled/issues/1).
-
-Disabling the module stops the runtime. Re-enabling the manager switch starts it
-again, including after a boot that began disabled. An enabled module starts
-automatically at boot. The manager Action button toggles the module and runtime
-together. Identity migration still requires explicit completion before starting.
-
-Native mode is explicit. Userspace mode requires the bundled helper and is never
-silently selected after an interface failure. An optional loopback HTTP/SOCKS5
-`CONTROL_PROXY` affects control-plane requests, not direct WireGuard traffic.
-No script edits another module's firewall, proxy, DNS, or ZeroTier configuration.
-
-Fresh identities initialize a hostname from the Android device name, falling
-back to product/model, and begin with DNS/subnet acceptance and exit routing off.
-Existing identities retain their preferences. The dashboard prefers the
-control-plane DNS name so admin-console renaming appears correctly.
-
-The status contract reports lifecycle, owned processes, real native interface
-and applicable routes, upstream health warnings, preferences, and active/staged
-versions separately. An API timeout or missing interface is not reported healthy.
-These local checks do not prove end-to-end peer reachability.
-If process identity checks disagree while the recorded process is still alive,
-the controller retains its record and socket and blocks replacement. It does
-not treat an inconclusive ownership check as proof that the process exited.
-
-```text
-/data/adb/modules/kernelsu-tailscaled/control.sh
-  {enable|disable|toggle|start|stop|restart|status|status-json|logs|
-   web-restart|web-stop|diagnostics|migration-status|migrate-legacy|apply-staged}
-```
-
-The WebUI invokes only a fixed command allowlist. The full official panel binds
-to IPv4 loopback. Log output is size-bounded and redacts keys, login URLs and proxy
-credentials. Treat any diagnostics as potentially containing device/network names.
-Uninstall stops owned processes but preserves v2 data. To intentionally discard a
-login, stop/uninstall the module first, then manually remove its isolated data
-directory. Legacy data is a separate ownership domain and is never purged by v2.
-
-## Development And Distribution
-
-```bash
-python3 -m unittest discover -s tests -v
-cd webroot-src
-npm ci
-npm run typecheck
-npm test
-npm run build
-cd ..
-sh scripts/build-release.sh --output dist
-```
-
-Run process/lifecycle behavior tests on Linux or WSL; Windows-only unit tests skip
-those tests. Packages normalize LF, ordering, timestamps and executable modes.
-Binary payload manifests and architecture-specific installed-bundle manifests are
-verified independently. CI rebuilds all ZIPs twice and compares their bytes.
-
-Packaging fetches the exact upstream archives and helper binaries pinned in
-`files/binaries.json`, verifies their SHA-256 checksums, and caches them in the
-ignored `.binary-cache/` directory. Extracted payloads are also checked against
-`files/manifest.sha256`. Release ZIPs include the binaries for offline installation;
-executables are not stored in Git. After one successful build, use `--offline`
-to rebuild from the verified cache without network access (`--use-existing-binaries`
-is an alias). `--cache-dir PATH` selects another cache directory.
-See [binary dependencies](docs/distribution/binary-dependencies.md) for provenance,
-updating pins, and cache troubleshooting.
-
-Feature branches build artifacts without publishing. `v2.*-*` tags publish as
-prereleases; stable tags additionally require `STABLE_RELEASE_APPROVED=true` and
-the `source-release` environment. Enable repository release immutability before
-tag publication, then set `SOURCE_IMMUTABILITY_CONFIRMED=true` after checking the
-setting with an administrator account. `GITHUB_TOKEN` cannot read that admin-only
-setting; an optional, narrowly scoped `SOURCE_RELEASE_READ_TOKEN` enables a live
-preflight instead. This configuration acknowledgement does not replace the
-post-publication check: the workflow fails unless the actual release is immutable
-and all assets pass GitHub's release attestation verification.
-
-Tag builds call `publish-source.yml`. Its manual entry can resume publication
-using the original tag and build run ID without rebuilding packages or moving
-the tag. It verifies the successful build's commit and all existing draft assets
-before publishing; already published immutable assets are verified, not replaced.
-
-The official store submission and distribution requirements are documented in
-[the research record](docs/research/2026-09-07-kernelsu-store-requirements.md).
-Submission requires manual review and is not performed by the build workflow.
-After approval, configure the store repository's default-branch metadata,
-immutable releases, a protected `kernelsu-store` environment, and a separately
-scoped `KERNELSU_STORE_TOKEN` with destination contents write and administration
-read permissions. Set `STORE_PUBLICATION_ENABLED=true` only after those steps.
-The manual store workflow accepts a previously verified immutable stable source
-release and publishes **one universal ZIP**, never an architecture-specific
-default download. It never replaces existing assets or tags.
-
-## Credits And License
+## Credits and license
 
 - [Tailscale](https://github.com/tailscale/tailscale): official daemon and CLI.
 - [KernelSU](https://github.com/tiann/KernelSU): root manager and WebUI bridge.

@@ -1,32 +1,22 @@
-# Publication acceptance
+# Release acceptance
 
-Both prereleases and stable releases require the maintainer's explicit acceptance
-of the exact tested version before publication. Automated tests, a successful
-installation, and an immediate ping do not replace that acceptance.
+Automated tests and package validation establish artifact checks, not real-device
+compatibility. Keep claims bounded to the exact version, artifact, and tests
+performed.
 
-Before requesting acceptance:
+Before publication:
 
-1. Build and verify the complete ZIP; record its SHA-256.
-2. Install that artifact and verify identity/configuration preservation.
-3. With explicit reboot authorization, verify boot activation without manually
-   starting the service afterward. Observe sustained service health and check
-   WebUI and peer connectivity.
-4. Present actual evidence and unresolved limitations to the maintainer.
-5. Publish only after the maintainer confirms their testing passed for that
-   version. Tag pushes trigger publication and are subject to the same gate.
+1. Run the repository test/build checks and verify all release ZIPs.
+2. Install the exact candidate artifact on the intended device when device
+   validation is part of the release claim. Record identity/configuration
+   preservation, observed health, and connectivity results.
+3. Request and record maintainer acceptance for the exact tested version.
+   Reboot tests require explicit reboot authorization.
+4. Publish only after acceptance. Tag-triggered publication is subject to the
+   same gate.
 
-The GitHub source repository and KernelSU store have separate distribution
-steps, but this acceptance requirement applies to both, including beta releases.
-
-On 2026-10-22, v2.0.5-beta.1 was withdrawn at the maintainer's request. Its Release
-and local/remote tag were removed. beta.2 and beta.3 are local test versions;
-neither has been approved for publication.
-
-## v2.0.5 authorization (2026-10-22)
-
-The maintainer explicitly authorized publication after the requested real Xiaomi
-old-engine-to-new-engine upgrade test passes, followed by an Issue #1 mention.
-This supersedes the earlier requirement to wait for a separate manual acceptance
-message for this release only. The test passed with identity/config preservation
-and connectivity verified. Final ZIP checks and device installation remain part
-of the release gate. No additional reboot or store synchronization is implied.
+Source releases and KernelSU store distribution are separate publication steps.
+Store publication additionally requires store approval and the protected
+environment, scoped token, and enable switch described in
+`.github/workflows/store-publish.yml`. The store workflow publishes one
+universal ZIP from a previously verified immutable stable source release.

@@ -7,11 +7,13 @@ v2.0.6 (unreleased)
   Advertising subnet or exit routes requires separately managed forwarding/NAT
   or explicitly opting into NETFILTER_MODE=on.
 - Start the official web panel on demand and show its idle state neutrally.
-- Check healthy processes every 30 seconds and refresh the summary every five
-  minutes; keep dedicated log files open instead of reopening for every line.
-- Boot and firewall cleanup were verified on Android; ordinary use showed
-  improved idle drain. Active-use improvement remains unquantified. Linux
-  policy-routing/fwmark conflicts are deferred.
+- React to filesystem and child-exit events instead of polling processes or
+  periodically refreshing the module summary.
+- Start the official web panel on demand, with event-driven recovery while it
+  is requested.
+- Flush bounded, redacted log output through blocking pipe readers.
+- Android native mode defaults to netfilter off; subnet and exit routing require
+  separately configured forwarding/NAT or an explicit opt-in.
 
 v2.0.5
 
