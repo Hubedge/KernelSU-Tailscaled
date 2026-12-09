@@ -1,0 +1,53 @@
+name: Verify Published Source Release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published v2 tag to verify
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: source-publication-${{ inputs.tag || github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: startsWith(inputs.tag || github.event.release.tag_name, 'v2.')
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.event.release.tag_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+
+      - name: Verify published release and asset digests
+        run: |
+          test "$RELEASE_TAG" = "v$(sed -n 's/^version=//p' module.prop)"
+          release_id=$(gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json databaseId --jq .databaseId)
+          case "$release_id" in ''|*[!0-9]*) exit 1 ;; esac
+          gh api "repos/$GITHUB_REPOSITORY/releases/$release_id" > release.json
+          gh release download "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --dir dist --pattern '*.zip'
+          python scripts/verify-source-release.py --tag "$RELEASE_TAG" \
+            --release release.json --packages dist --published
+
+      - name: Verify GitHub asset attestations
+        run: |
+          for archive in dist/*.zip; do
+            attempt=0
+            until gh release verify-asset "$RELEASE_TAG" "$archive" -R "$GITHUB_REPOSITORY"; do
+              attempt=$((attempt + 1))
+              [ "$attempt" -lt 6 ] || exit 1
+              # GitHub may publish the release before its attestation is readable.
+              sleep 5
+            done
+          done

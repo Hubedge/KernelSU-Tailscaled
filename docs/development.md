@@ -79,6 +79,6 @@ KernelSU catalog metadata lives in `module.yaml`. Its asset pattern selects the
 universal ZIP from releases that also contain architecture-specific packages.
 Catalog metadata stays in the repository and is not included in module ZIPs.
 Package verification checks ZIP limits, payload hashes, and installed bundle
-manifests; the publisher checks build provenance, release assets, and publication
-state. Catalog listing and later synchronization use this repository's releases
-directly.
+manifests; draft preparation checks build provenance and release assets, and the
+publication workflow verifies immutable release state and asset attestations.
+Catalog listing and later synchronization use this repository's releases directly.

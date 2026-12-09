@@ -1,5 +1,5 @@
-[![Publish Verified Source Release](https://github.com/Hubedge/Tailscale-KSU/actions/workflows/publish-source.yml/badge.svg)](https://github.com/Hubedge/Tailscale-KSU/actions/workflows/publish-source.yml)
 [![Latest stable release](https://img.shields.io/github/v/release/Hubedge/Tailscale-KSU?color=blue)](https://github.com/Hubedge/Tailscale-KSU/releases/latest)
+[![Build checks on main](https://github.com/Hubedge/Tailscale-KSU/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/Hubedge/Tailscale-KSU/actions/workflows/release.yml?query=branch%3Amain)
 [![Open issues](https://img.shields.io/github/issues/Hubedge/Tailscale-KSU)](https://github.com/Hubedge/Tailscale-KSU/issues)
 
 # Tailscale for KSU

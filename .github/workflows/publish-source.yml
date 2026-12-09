@@ -1,4 +1,4 @@
-name: Publish Verified Source Release
+name: Prepare Verified Source Release
 
 on:
   workflow_call:
@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing v2 tag to publish
+        description: Existing v2 tag to prepare as a draft
         required: true
         type: string
       build_run_id:
@@ -29,10 +29,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish:
-    if: >-
-      startsWith(inputs.tag, 'v2.') &&
-      (contains(inputs.tag, '-') || vars.STABLE_RELEASE_APPROVED == 'true')
+  prepare:
+    if: startsWith(inputs.tag, 'v2.')
     runs-on: ubuntu-latest
     environment: source-release
     env:
@@ -82,14 +80,14 @@ jobs:
             test "$IMMUTABILITY_CONFIRMED" = true
           fi
 
-      - name: Publish or resume the verified release
+      - name: Prepare or resume the verified draft
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if ! release_id=$(gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json databaseId --jq .databaseId); then
             flags=()
             case "$RELEASE_TAG" in *-*) flags+=(--prerelease --latest=false) ;; esac
-            gh release create "$RELEASE_TAG" dist/*.zip -R "$GITHUB_REPOSITORY" \
+            gh release create "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" \
               --verify-tag --draft "${flags[@]}" \
               --title "Tailscale for KSU $RELEASE_TAG" --notes-file CHANGELOG.txt
             release_id=$(gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json databaseId --jq .databaseId)
@@ -97,48 +95,12 @@ jobs:
           case "$release_id" in ''|*[!0-9]*) exit 1 ;; esac
           endpoint="repos/$GITHUB_REPOSITORY/releases/$release_id"
           gh api "$endpoint" > release.json
-          python - <<'PY'
-          import hashlib, json, os
-          from pathlib import Path
-          release = json.loads(Path('release.json').read_text())
-          files = {p.name: p for p in Path('dist').glob('*.zip')}
-          tag = os.environ['RELEASE_TAG']
-          assert release['tag_name'] == tag
-          assert files.keys() == {
-              f'Tailscale-KSU-{tag}.zip',
-              f'Tailscale-KSU-arm-{tag}.zip',
-              f'Tailscale-KSU-arm64-{tag}.zip',
-          }
-          assert files and {a['name'] for a in release['assets']} == files.keys()
-          assert len(release['assets']) == len(files)
-          for asset in release['assets']:
-              assert asset['content_type'] in ('application/zip', 'application/x-zip-compressed')
-              assert asset['digest'] == 'sha256:' + hashlib.sha256(files[asset['name']].read_bytes()).hexdigest()
-          PY
-          if [ "$(gh api "$endpoint" --jq .draft)" = true ]; then
-            flags=()
-            case "$RELEASE_TAG" in
-              *-*) flags+=(--prerelease --latest=false) ;;
-              *) flags+=(--prerelease=false --latest) ;;
-            esac
-            gh release edit "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --draft=false "${flags[@]}"
-          fi
+          python scripts/verify-source-release.py --tag "$RELEASE_TAG" \
+            --release release.json --packages dist --allow-missing > missing-assets.txt
+          while IFS= read -r asset; do
+            gh release upload "$RELEASE_TAG" "dist/$asset" -R "$GITHUB_REPOSITORY"
+          done < missing-assets.txt
           gh api "$endpoint" > release.json
-          python - <<'PY'
-          import json, os
-          from pathlib import Path
-          release = json.loads(Path('release.json').read_text())
-          assert release['tag_name'] == os.environ['RELEASE_TAG']
-          assert release['draft'] is False
-          assert release['prerelease'] is ('-' in os.environ['RELEASE_TAG'])
-          assert release['immutable'] is True
-          PY
-          for archive in dist/*.zip; do
-            attempt=0
-            until gh release verify-asset "$RELEASE_TAG" "$archive" -R "$GITHUB_REPOSITORY"; do
-              attempt=$((attempt + 1))
-              [ "$attempt" -lt 6 ] || exit 1
-              # GitHub may publish the release before its attestation is readable.
-              sleep 5
-            done
-          done
+          python scripts/verify-source-release.py --tag "$RELEASE_TAG" \
+            --release release.json --packages dist
+          echo "Verified release assets for $RELEASE_TAG. Review the release page and publish the draft manually."
