@@ -1,4 +1,5 @@
 import hashlib
+import struct
 import subprocess
 import sys
 import warnings
@@ -59,7 +60,7 @@ def good_entries() -> dict[str, bytes]:
                 b"author=test\n"
                 b"description=test fixture\n"
             ),
-            "module.json": b'{"metamodule":false}\n',
+            "module.json": b'{"metamodule":false,"sourceUrl":"https://github.com/Hubedge/Tailscale-KSU"}\n',
             "control.sh": b"#!/system/bin/sh\nexit 0\n",
             "tailscale.sh": b"#!/system/bin/sh\nexit 0\n",
             "scripts/bundle-lib.sh": b"#!/system/bin/sh\nexit 0\n",
@@ -145,6 +146,51 @@ class TestPackageVerifier:
         assert result.returncode == 0, result.stderr
         assert result.stdout == f"OK: {archive} (all)\n"
 
+    def test_rejects_oversized_archive(self) -> None:
+        archive = self.root / "module.zip"
+        write_zip(archive, good_entries())
+        with archive.open("r+b") as output:
+            output.truncate(100 * 1024 * 1024 + 1)
+
+        result = self.run_verifier(archive)
+
+        assert result.returncode != 0
+        assert "ZIP exceeds 100 MiB" in result.stderr
+
+    def test_rejects_excessive_entry_count(self) -> None:
+        archive = self.root / "module.zip"
+        entries = good_entries()
+        entries.update({f"extra/{index}": b"" for index in range(20_001 - len(entries))})
+        write_zip(archive, entries)
+
+        result = self.run_verifier(archive)
+
+        assert result.returncode != 0
+        assert "ZIP exceeds entry or uncompressed size limits" in result.stderr
+
+    @pytest.mark.parametrize(
+        ("uncompressed_size", "error"),
+        [
+            (512 * 1024 * 1024 + 1, "ZIP exceeds entry or uncompressed size limits"),
+            (1024 * 1024, "ZIP exceeds compression ratio limit"),
+        ],
+    )
+    def test_rejects_excessive_expansion_before_reading_payloads(
+        self, uncompressed_size: int, error: str
+    ) -> None:
+        archive = self.root / "module.zip"
+        write_zip(archive, good_entries())
+        data = bytearray(archive.read_bytes())
+        # ZIP central-directory headers declare the sizes used before extraction.
+        header = data.index(b"PK\x01\x02")
+        struct.pack_into("<I", data, header + 24, uncompressed_size)
+        archive.write_bytes(data)
+
+        result = self.run_verifier(archive)
+
+        assert result.returncode != 0
+        assert error in result.stderr
+
     def assert_rejected(
         self,
         entries: dict[str, bytes],
@@ -211,6 +257,16 @@ class TestPackageVerifier:
             b"id=tailscale-ksu", b"id=wrong-module"
         )
         self.assert_rejected(entries, "unexpected module id")
+
+    @pytest.mark.parametrize("source", [None, "https://github.com/WayneShao/KernelSU-Tailscaled"])
+    def test_rejects_missing_or_wrong_source_repository(self, source: str | None) -> None:
+        entries = good_entries()
+        entries["module.json"] = (
+            b'{"metamodule":false}\n'
+            if source is None
+            else f'{{"metamodule":false,"sourceUrl":"{source}"}}\n'.encode()
+        )
+        self.assert_rejected(with_bundles(entries), "sourceUrl must identify this source repository")
 
     def test_rejects_missing_webui_entry(self) -> None:
         entries = good_entries()

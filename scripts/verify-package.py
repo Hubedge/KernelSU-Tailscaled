@@ -201,8 +201,14 @@ def validate_manifest(archive: zipfile.ZipFile, names: set[str]) -> None:
 
 
 def verify(archive_path: Path, arch: str) -> None:
+    if archive_path.stat().st_size > 100 * 1024 * 1024:
+        fail("ZIP exceeds 100 MiB")
     with zipfile.ZipFile(archive_path) as archive:
         infos = archive.infolist()
+        if len(infos) > 20_000 or sum(info.file_size for info in infos) > 512 * 1024 * 1024:
+            fail("ZIP exceeds entry or uncompressed size limits")
+        if any(info.file_size > max(info.compress_size, 1) * 200 for info in infos):
+            fail("ZIP exceeds compression ratio limit")
         names: set[str] = set()
         for info in infos:
             raw_name = info.orig_filename
@@ -236,6 +242,8 @@ def verify(archive_path: Path, arch: str) -> None:
             meta = json.loads(archive.read('module.json'))
             if not isinstance(meta, dict) or meta.get('metamodule') is not False:
                 fail('module.json must declare metamodule=false')
+            if meta.get('sourceUrl') != 'https://github.com/Hubedge/Tailscale-KSU':
+                fail('module.json sourceUrl must identify this source repository')
         except (ValueError, UnicodeDecodeError) as error:
             fail(f'invalid module.json: {error}')
 

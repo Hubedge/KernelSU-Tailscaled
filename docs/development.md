@@ -77,6 +77,6 @@ The version bump, tagging, publication, and catalog submission steps are in
 [`distribution/release-acceptance.md`](distribution/release-acceptance.md).
 KernelSU catalog metadata lives in `module.yaml`. Its asset pattern selects the
 universal ZIP from releases that also contain architecture-specific packages.
-The read-only `.github/workflows/catalog-check.yml` verifies a published stable
-release before Portal submission; listing and later synchronization use this
-repository's releases directly.
+Package verification checks ZIP limits and source provenance; the publisher
+checks release assets and publication state. Catalog listing and later
+synchronization use this repository's releases directly.

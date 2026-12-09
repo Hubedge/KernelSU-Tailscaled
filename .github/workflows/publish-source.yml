@@ -102,7 +102,13 @@ jobs:
           from pathlib import Path
           release = json.loads(Path('release.json').read_text())
           files = {p.name: p for p in Path('dist').glob('*.zip')}
-          assert release['tag_name'] == os.environ['RELEASE_TAG']
+          tag = os.environ['RELEASE_TAG']
+          assert release['tag_name'] == tag
+          assert files.keys() == {
+              f'Tailscale-KSU-{tag}.zip',
+              f'Tailscale-KSU-arm-{tag}.zip',
+              f'Tailscale-KSU-arm64-{tag}.zip',
+          }
           assert files and {a['name'] for a in release['assets']} == files.keys()
           assert len(release['assets']) == len(files)
           for asset in release['assets']:
@@ -117,7 +123,16 @@ jobs:
             esac
             gh release edit "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --draft=false "${flags[@]}"
           fi
-          test "$(gh api "$endpoint" --jq .immutable)" = true
+          gh api "$endpoint" > release.json
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          release = json.loads(Path('release.json').read_text())
+          assert release['tag_name'] == os.environ['RELEASE_TAG']
+          assert release['draft'] is False
+          assert release['prerelease'] is ('-' in os.environ['RELEASE_TAG'])
+          assert release['immutable'] is True
+          PY
           for archive in dist/*.zip; do
             attempt=0
             until gh release verify-asset "$RELEASE_TAG" "$archive" -R "$GITHUB_REPOSITORY"; do

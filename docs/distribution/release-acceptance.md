@@ -39,7 +39,7 @@ The tag workflow runs the checks, builds universal, ARM, and ARM64 packages in
 It uploads the ZIPs as a workflow artifact. The publishing job downloads those
 verified artifacts into its own `dist/`, checks their provenance, uploads them
 to a draft, verifies their digests, and publishes the release. The final release
-must be immutable, and
+must be public and immutable, with prerelease status matching the tag, and
 GitHub asset verification must pass. The job uses the `source-release`
 environment; any protection rules configured there apply.
 
@@ -67,9 +67,7 @@ Install the KernelSU Modules GitHub App for the repository and commit
 `module.yaml` to the default branch. Its `release.assetPattern` selects the
 universal ZIP; architecture-specific packages remain available on GitHub.
 
-Publish the accepted release by uploading all assets to a draft before making
-it public. A valid immutable release must exist before Portal submission.
-Run `.github/workflows/catalog-check.yml` against the published stable tag,
+Publish an accepted stable release through the verified release workflow above,
 then pass Precheck and Submit in the
 [KernelSU Developer Portal](https://developers.kernelsu.org/docs/getting-started).
 The submitting GitHub account must be at least one year old. Initial listing
