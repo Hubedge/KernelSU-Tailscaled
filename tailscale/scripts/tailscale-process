@@ -49,18 +49,30 @@ lock_recovery() {
 }
 unlock_recovery() { exec 9>&-; unset KST_LOCK_HELD; }
 launch_child() {
+  local arguments count=0
   "$@" 9>&- 8>&- 7>&- 6>&6 5>&5 > "$fifo" 2>&1 &
   child=$!
   child_start=$(process_starttime "$child")
-  if ! write_pid "$record" "$child" "$identity" "$required"; then
-    # This is our unreaped child, so its PID cannot have been reused.
-    kill -KILL "$child" 2>/dev/null || true
-    wait "$child" 2>/dev/null
-    child=
-    return 1
-  fi
-  monotonic
-  started=$now
+  # Before exec, the child inherits our argv, including the eventual command.
+  # Wait for that transition so the record cannot pin the supervisor's shell.
+  while [ "$count" -lt 20 ]; do
+    arguments=$(process_arguments "$child" "$PROCESS_SCRIPT" "$name" 2>/dev/null) || break
+    if [ "$arguments" != '1 1' ]; then
+      if write_pid "$record" "$child" "$identity" "$required" "$child_start"; then
+        monotonic
+        started=$now
+        return 0
+      fi
+      break
+    fi
+    sleep 0.05
+    count=$((count + 1))
+  done
+  # This is our unreaped child, so its PID cannot have been reused.
+  kill -KILL "$child" 2>/dev/null || true
+  wait "$child" 2>/dev/null
+  child=
+  return 1
 }
 summary() {
   [ ! -f "$BUNDLE_DIR/scripts/status-summary.sh" ] ||

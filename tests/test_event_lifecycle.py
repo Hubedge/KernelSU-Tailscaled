@@ -135,6 +135,26 @@ exec "$KST_SHELL" "$BUNDLE_DIR/tailscale/scripts/tailscale-service" "$@"
         assert self.status()["components"]["web"] == "stopped"
         assert self.status()["components"]["daemon"] == "running"
 
+    @pytest.mark.parametrize("shell", ["sh", "dash", "mksh"])
+    def test_delayed_child_exec_records_the_executable_after_start_and_recovery(self, shell):
+        executable = shutil.which(shell)
+        if not executable:
+            pytest.skip("Requested shell unavailable")
+        self.runtime.env["KST_SHELL"] = executable
+        script = self.runtime.scripts / "tailscale-process"
+        script.write_text(script.read_text().replace(
+            '  "$@" 9>&- 8>&- 7>&- 6>&6 5>&5 > "$fifo" 2>&1 &',
+            '  (sleep 0.2; exec "$@") 9>&- 8>&- 7>&- 6>&6 5>&5 > "$fifo" 2>&1 &',
+        ))
+        self.runtime.start()
+        old = self.pid("tailscaled")
+        assert self.status()["lifecycle"] == "running"
+        os.kill(old, signal.SIGKILL)
+        self.eventually(lambda: self.pid("tailscaled") != old and
+                        self.status()["lifecycle"] == "running")
+        assert self.run("stop").returncode == 0
+        assert self.status()["components"]["daemon"] == "stopped"
+
     def test_recovery_exhausts_five_attempts_and_restart_resets_budget(self):
         # Exercise the retry budget; the dedicated backoff test checks delays.
         self.runtime.set_config(self.runtime.config.replace("RESTART_BACKOFF_MAX=4", "RESTART_BACKOFF_MAX=1"))
@@ -186,18 +206,37 @@ exec "$KST_SHELL" "$BUNDLE_DIR/tailscale/scripts/tailscale-service" "$@"
         assert [m["tun"] for m in modes] == ["userspace-networking", "tailscale0"] * 2
         assert all(m["netfilter"] == 0 for m in modes if m["tun"] == "tailscale0")
 
-    def test_stable_operation_resets_recovery_budget(self):
+    @pytest.mark.parametrize("stable_seconds", [299, 300])
+    def test_stable_operation_resets_recovery_budget(self, stable_seconds):
+        clock = self.root / "clock"
+        clock.write_text("1000\n")
         script = self.runtime.scripts / "tailscale-process"
-        script.write_text(script.read_text().replace("-ge 300", "-ge 1")
-                          .replace('"$failures" -ge 5', '"$failures" -ge 1'))
+        # Control elapsed time without changing the production stability threshold.
+        script.write_text(script.read_text().replace(
+            "load_config || exit 1",
+            'monotonic() { IFS= read -r now < "$FIXTURE_ROOT/clock"; }\n'
+            "load_config || exit 1",
+        ).replace('"$failures" -ge 5', '"$failures" -ge 1'))
+        self.runtime.set_config(self.runtime.config.replace("WEB_AUTOSTART=true", "WEB_AUTOSTART=false"))
         self.runtime.start()
-        for _ in range(2):
-            time.sleep(1.2)
-            old = self.pid("tailscaled")
-            os.kill(old, signal.SIGKILL)
+        old = self.pid("tailscaled")
+        os.kill(old, signal.SIGKILL)
+        # Wait for the parent to finish recovery before advancing its clock.
+        self.eventually(lambda: self.pid("tailscaled") != old and
+                        (self.state / "run/lifecycle").read_text() == "running\n" and
+                        self.status()["lifecycle"] == "running")
+        clock.write_text(f"{1000 + stable_seconds}\n")
+        old = self.pid("tailscaled")
+        os.kill(old, signal.SIGKILL)
+        if stable_seconds < 300:
+            self.eventually(lambda: (self.state / "run/tailscaled-recovery-failure").read_text()
+                            == "exhausted\n")
+            assert self.status()["lifecycle"] == "failed"
+            assert len((self.root / "starts").read_text().splitlines()) == 2
+        else:
             self.eventually(lambda: self.pid("tailscaled") != old and
                             self.status()["lifecycle"] == "running")
-        assert len((self.root / "starts").read_text().splitlines()) == 3
+            assert len((self.root / "starts").read_text().splitlines()) == 3
 
     def test_uninstall_stops_inotifyd_removes_owned_hook_and_preserves_identity(self):
         self.runtime.start()

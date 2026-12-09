@@ -1,5 +1,7 @@
 v2.0.7-beta.4 (unreleased)
 
+- Wait for child executables before recording their process identities, fixing
+  intermittent startup, crash recovery, and stop failures.
 - Separate the module license from bundled binary licenses, retaining all notices
   in release ZIPs and requiring them during package verification.
 - Add a private tailscale.sh launcher with automatic engine and socket selection,
