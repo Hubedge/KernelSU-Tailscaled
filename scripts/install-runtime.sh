@@ -2,8 +2,8 @@
 
 [ "$#" -eq 1 ] || exit 2
 BUNDLE_DIR=$(cd "$1" && pwd -P) || exit 1
-MODDIR=${KST_ACTIVE_DIR:-/data/adb/modules/kernelsu-tailscaled}
-TS_DIR=${TS_DIR:-/data/adb/kernelsu-tailscaled}
+MODDIR=${KST_ACTIVE_DIR:-/data/adb/modules/tailscale-ksu}
+TS_DIR=${TS_DIR:-/data/adb/tailscale-ksu}
 KST_LEGACY_DIR=${KST_LEGACY_DIR:-/data/adb/tailscale}
 export BUNDLE_DIR MODDIR TS_DIR KST_LEGACY_DIR
 
@@ -54,10 +54,10 @@ kst_install_complete() (
   chmod 0755 "$MODDIR" || exit 1
   [ ! -L "$KST_SERVICE_DIR" ] || exit 1
   mkdir -p "$KST_SERVICE_DIR" || exit 1
-  hook="$KST_SERVICE_DIR/kernelsu-tailscaled.sh"
+  hook="$KST_SERVICE_DIR/tailscale-ksu.sh"
   [ ! -L "$hook" ] && [ ! -d "$hook" ] || exit 1
   if [ -e "$hook" ]; then
-    grep -qx '# KernelSU-Tailscaled owned general boot script.' "$hook" || exit 1
+    grep -qx '# Tailscale for KSU owned general boot script.' "$hook" || exit 1
   fi
   cp "$BUNDLE_DIR/scripts/service-entry.sh" "$prepared/service-entry.sh" || exit 1
   chmod 0755 "$prepared/service-entry.sh" || exit 1

@@ -77,7 +77,7 @@ export function renderDashboard(root: HTMLElement, status: RuntimeStatus): void 
   root.replaceChildren();
 
   const header = document.createElement("header");
-  appendText(header, "h1", "KernelSU-Tailscaled");
+  appendText(header, "h1", "Tailscale for KSU");
   appendText(header, "p", status.hostname ?? "设备名称未知", "device-name");
   const state = appendText(header, "p", `${lifecycleLabels[status.lifecycle]} · ${status.backendState}`, "backend-state");
   state.dataset.lifecycle = status.lifecycle;
@@ -197,7 +197,7 @@ export function renderEngineUpdate(root: HTMLElement, status: EngineStatus): voi
 export function renderLogs(root: HTMLElement, logs: string, kind: "logs" | "diagnostics" = "logs"): void {
   root.replaceChildren();
   const header = document.createElement("header");
-  appendText(header, "p", "KernelSU-Tailscaled", "eyebrow");
+  appendText(header, "p", "Tailscale for KSU", "eyebrow");
   appendText(header, "h1", kind === "logs" ? "运行日志" : "诊断记录");
   root.append(header);
   const pre = document.createElement("pre");
@@ -213,7 +213,7 @@ export function renderLogs(root: HTMLElement, logs: string, kind: "logs" | "diag
 export function renderMessage(root: HTMLElement, title: string, message: string, retryAction = "refresh"): void {
   root.replaceChildren();
   const header = document.createElement("header");
-  appendText(header, "p", "KernelSU-Tailscaled", "eyebrow");
+  appendText(header, "p", "Tailscale for KSU", "eyebrow");
   appendText(header, "h1", title);
   root.append(header);
   appendText(root, "p", message, "message");

@@ -180,7 +180,7 @@ class TestRuntimeStatic:
                 offenders.append(path.relative_to(ROOT).as_posix())
         assert offenders == ["uninstall.sh", "tailscale/scripts/common.sh"]
         assert (
-            'KernelSU-Tailscaled owned general boot script.'
+            'Tailscale for KSU owned general boot script.'
             in (ROOT / 'scripts/service-entry.sh').read_text()
         )
         assert 'rm -f "$hook"' in (ROOT / 'uninstall.sh').read_text()

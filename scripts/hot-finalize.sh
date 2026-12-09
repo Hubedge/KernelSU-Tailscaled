@@ -1,8 +1,8 @@
 #!/system/bin/sh
 
-MODDIR=${MODDIR:-/data/adb/modules/kernelsu-tailscaled}
-TS_DIR=${TS_DIR:-/data/adb/kernelsu-tailscaled}
-KST_STAGED_DIR=${KST_STAGED_DIR:-/data/adb/modules_update/kernelsu-tailscaled}
+MODDIR=${MODDIR:-/data/adb/modules/tailscale-ksu}
+TS_DIR=${TS_DIR:-/data/adb/tailscale-ksu}
+KST_STAGED_DIR=${KST_STAGED_DIR:-/data/adb/modules_update/tailscale-ksu}
 BUNDLE_DIR=${BUNDLE_DIR:-$TS_DIR/current}
 
 [ -f "$MODDIR/update" ] && [ ! -L "$MODDIR/update" ] || exit 0

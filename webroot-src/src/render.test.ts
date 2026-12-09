@@ -46,7 +46,7 @@ describe("schema 2 dashboard", () => {
   it("shows module identity, real health and runtime generations", () => {
     const root = document.createElement("div");
     renderDashboard(root, parseRuntimeStatus(JSON.stringify(degraded)));
-    expect(root.querySelector("h1")?.textContent).toBe("KernelSU-Tailscaled");
+    expect(root.querySelector("h1")?.textContent).toBe("Tailscale for KSU");
     expect(root.querySelector("[data-lifecycle=degraded]")?.textContent).toContain("降级");
     expect(root.querySelector('[data-state="unknown"]')?.textContent).toContain("未知");
     expect(root.textContent).toContain("DNS server is unreachable");

@@ -1,6 +1,6 @@
 #!/system/bin/sh
 
-kst_error() { printf '%s\n' "KernelSU-Tailscaled: $1" >&2; }
+kst_error() { printf '%s\n' "Tailscale for KSU: $1" >&2; }
 
 kst_awk() {
   if [ -x "${KST_BUSYBOX:-/data/adb/ksu/bin/busybox}" ]; then
@@ -41,7 +41,7 @@ kst_verify_bundle() (
     tailscale/scripts/common.sh tailscale/scripts/tailscale-service; do
     grep -q "  $required\$" "$root/bundle.sha256" || { kst_error incomplete-bundle; exit 1; }
   done
-  [ "$(kst_prop "$root" id)" = kernelsu-tailscaled ] || { kst_error wrong-module-id; exit 1; }
+  [ "$(kst_prop "$root" id)" = tailscale-ksu ] || { kst_error wrong-module-id; exit 1; }
   code=$(kst_prop "$root" versionCode)
   case "$code" in ''|*[!0-9]*|0*) kst_error invalid-version-code; exit 1 ;; esac
   [ "${#code}" -le 10 ] && [ "$code" -le 2147483647 ] || exit 1

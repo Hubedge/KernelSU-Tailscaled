@@ -1,45 +1,44 @@
-[![Publish Verified Source Release](https://github.com/WayneShao/KernelSU-Tailscaled/actions/workflows/publish-source.yml/badge.svg)](https://github.com/WayneShao/KernelSU-Tailscaled/actions/workflows/publish-source.yml)
-[![Latest stable release](https://img.shields.io/github/v/release/WayneShao/KernelSU-Tailscaled?color=blue)](https://github.com/WayneShao/KernelSU-Tailscaled/releases/latest)
-[![Open issues](https://img.shields.io/github/issues/WayneShao/KernelSU-Tailscaled)](https://github.com/WayneShao/KernelSU-Tailscaled/issues)
+[![Publish Verified Source Release](https://github.com/Hubedge/Tailscale-KSU/actions/workflows/publish-source.yml/badge.svg)](https://github.com/Hubedge/Tailscale-KSU/actions/workflows/publish-source.yml)
+[![Latest stable release](https://img.shields.io/github/v/release/Hubedge/Tailscale-KSU?color=blue)](https://github.com/Hubedge/Tailscale-KSU/releases/latest)
+[![Open issues](https://img.shields.io/github/issues/Hubedge/Tailscale-KSU)](https://github.com/Hubedge/Tailscale-KSU/issues)
 
-# KernelSU-Tailscaled
+# Tailscale for KSU
 
 Run the official Tailscale daemon on rooted Android without occupying Android's
 VPN slot. This KernelSU-first module provides an isolated runtime, local status
 dashboard, lifecycle controls, and verified Tailscale engine updates.
 
-This is an independent continuation of
-[ryukora/Magisk-Tailscaled](https://github.com/ryukora/Magisk-Tailscaled), not
-an official Tailscale or KernelSU product. The module bundles official upstream
-Tailscale binaries and maintains the Android integration.
+Designed for better battery life and reliability, with event-driven monitoring,
+an on-demand web panel, and automatic recovery that respects Stop and Disable.
 
 ## Compatibility
 
 | Item | Value |
 | --- | --- |
-| Module ID | `kernelsu-tailscaled` |
+| Module ID | `tailscale-ksu` |
 | Architectures | ARM and ARM64 |
 | Primary manager | KernelSU with WebUI support |
-| Persistent data | `/data/adb/kernelsu-tailscaled` |
+| Persistent data | `/data/adb/tailscale-ksu` |
 | Legacy ID | `magisk-tailscaled` |
 | Legacy data | `/data/adb/tailscale` (read only during explicit migration) |
 
 Device testing targets the maintainer's OnePlus PKX110 and Xiaomi nezha. Package
 validation and host tests do not establish broad Android, Magisk, APatch, or
-userspace-tunnel compatibility. See the [release notes](docs/releases/) and
+userspace-tunnel compatibility. See the
+[release notes](https://github.com/Hubedge/Tailscale-KSU/releases) and
 their linked verification records for tested scope.
 
 ## Install
 
 1. Download the universal ZIP, or an ARM64 ZIP, from the
-   [latest stable release](https://github.com/WayneShao/KernelSU-Tailscaled/releases/latest).
+   [latest stable release](https://github.com/Hubedge/Tailscale-KSU/releases/latest).
 2. Install it through KernelSU Manager or `ksud module install ZIP`.
 3. Open the module dashboard and use the official local panel to sign in.
 
-The installer verifies and activates the complete runtime. Existing v2 login
-state and configuration are preserved. No post-install patch or Android reboot
-is required. Reopen an already-open Details page after installing to load its
-updated assets.
+The installer verifies and activates the complete runtime. Existing
+`tailscale-ksu` login state and configuration are preserved. No post-install patch
+or Android reboot is required. Reopen an already-open Details page after
+installing to load its updated assets.
 
 For an old `magisk-tailscaled` login, stop and disable the old module first, then
 use **Migrate legacy identity** in the new module. Migration is explicit,
@@ -58,7 +57,7 @@ are in the [usage guide](docs/usage.md).
 To update Tailscale, open **Tailscale engine update**, check for an official
 stable version, download and verify it, then explicitly apply it. Applying briefly
 restarts the service while preserving login and settings; it does not reboot
-Android. See the [v2.0.5 release notes](docs/releases/v2.0.5.md).
+Android.
 
 ## Development
 
@@ -72,8 +71,14 @@ WebUI builds, package creation, and pinned binary updates. Release history is in
 - [Tailscale](https://github.com/tailscale/tailscale): official daemon and CLI.
 - [KernelSU](https://github.com/tiann/KernelSU): root manager and WebUI bridge.
 - [hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel): userspace helper.
+- [WayneShao/KernelSU-Tailscaled](https://github.com/WayneShao/KernelSU-Tailscaled):
+  upstream KernelSU module integration.
 - [ryukora/Magisk-Tailscaled](https://github.com/ryukora/Magisk-Tailscaled),
   ANASFANANI, and prior contributors: original module and retained history.
+
+This project builds on those modules, bundles official upstream Tailscale
+binaries, and maintains the Android integration. It is not an official Tailscale
+or KernelSU product.
 
 The module's code is licensed under [BSD-3-Clause](LICENSE). Bundled Tailscale
 and hev binaries retain their respective licenses in

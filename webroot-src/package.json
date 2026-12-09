@@ -1,5 +1,5 @@
 {
-  "name": "kernelsu-tailscaled-webui",
+  "name": "tailscale-ksu-webui",
   "version": "2.0.0",
   "private": true,
   "type": "module",

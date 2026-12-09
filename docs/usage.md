@@ -2,7 +2,7 @@
 
 ## Configuration
 
-The module reads `/data/adb/kernelsu-tailscaled/config/module.conf` as data, not
+The module reads `/data/adb/tailscale-ksu/config/module.conf` as data, not
 shell code. Defaults are created at install:
 
 ```ini
@@ -71,7 +71,7 @@ the dashboard reports a warning and an explicit Restart restores the subscriber.
 The controller is available at:
 
 ```text
-/data/adb/modules/kernelsu-tailscaled/control.sh
+/data/adb/modules/tailscale-ksu/control.sh
 ```
 
 Supported actions include `start`, `stop`, `restart`, `enable`, `disable`,
@@ -85,9 +85,9 @@ From a root shell, invoke the module's private launcher:
 
 ```sh
 su
-/data/adb/modules/kernelsu-tailscaled/tailscale.sh status
-/data/adb/modules/kernelsu-tailscaled/tailscale.sh up
-/data/adb/modules/kernelsu-tailscaled/tailscale.sh ping my-server
+/data/adb/modules/tailscale-ksu/tailscale.sh status
+/data/adb/modules/tailscale-ksu/tailscale.sh up
+/data/adb/modules/tailscale-ksu/tailscale.sh ping my-server
 ```
 
 The launcher selects the active module's engine, including separately applied
@@ -105,7 +105,7 @@ configuration:
 
 ```sh
 tailscale() {
-  /data/adb/modules/kernelsu-tailscaled/tailscale.sh "$@"
+  /data/adb/modules/tailscale-ksu/tailscale.sh "$@"
 }
 ```
 
@@ -115,7 +115,7 @@ a system mount. It retains `skip_mount` and does not configure SUSFS.
 ## Legacy migration
 
 Migration applies only to retained data from the retired `magisk-tailscaled`
-module ID. Existing `kernelsu-tailscaled` installations upgrade normally and
+module ID. Existing `tailscale-ksu` installations upgrade normally and
 need no migration.
 
 1. Stop the legacy service explicitly and disable its module. Do not run an old
@@ -151,7 +151,13 @@ The first upgrade from a runtime without version leases defers pruning until
 the next boot. This protects commands still running the older runtime; cleanup
 resumes after reboot without changing service enablement or login state.
 
-Uninstall stops owned processes but preserves v2 data. To discard a login,
+Uninstall stops owned processes but preserves this module's data. To discard a login,
 uninstall or stop the module first, then manually remove
-`/data/adb/kernelsu-tailscaled`. Legacy data is a separate ownership domain and
-is never purged by the v2 module.
+`/data/adb/tailscale-ksu`. Previous modules' data belongs to those modules and
+is never purged by Tailscale for KSU.
+
+## Module updates
+
+KernelSU Manager uses the catalog-hosted update feed for `tailscale-ksu`. It
+becomes available after the module is listed with a valid stable release.
+Before listing, obtain packages from this project's GitHub releases.

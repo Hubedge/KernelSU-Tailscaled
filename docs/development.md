@@ -39,7 +39,7 @@ Build and verify release packages:
 
 ```sh
 sh scripts/build-release.sh --output dist
-python3 scripts/verify-package.py --zip dist/KernelSU-Tailscaled-vVERSION.zip --arch all
+python3 scripts/verify-package.py --zip dist/Tailscale-KSU-vVERSION.zip --arch all
 ```
 
 Use the exact generated ZIP name and matching architecture (`all`, `arm`, or
@@ -68,13 +68,15 @@ and cache recovery, see [binary dependencies](distribution/binary-dependencies.m
 
 ## Documentation upkeep
 
-Update `CHANGELOG.txt` for user-visible unreleased changes. Release-specific notes
-belong in `docs/releases/vVERSION.md`; the publication workflow uses that file
-when present and falls back to `CHANGELOG.txt`. Record device results in a
-verification file only when the exact artifact, evidence, and limitations are
-useful beyond the change itself.
+Update `CHANGELOG.txt` for user-visible unreleased changes. The publisher uses it
+to prefill the GitHub release body; maintain final release notes on the GitHub
+release page. Record device results in a verification file only when the exact
+artifact, evidence, and limitations are useful beyond the change itself.
 
-Release publication and maintainer acceptance requirements are in
+The version bump, tagging, publication, and catalog submission steps are in
 [`distribution/release-acceptance.md`](distribution/release-acceptance.md).
-The store workflow and its required protected environment, token, and enable
-switch are defined in `.github/workflows/store-publish.yml`.
+KernelSU catalog metadata lives in `module.yaml`. Its asset pattern selects the
+universal ZIP from releases that also contain architecture-specific packages.
+The read-only `.github/workflows/catalog-check.yml` verifies a published stable
+release before Portal submission; listing and later synchronization use this
+repository's releases directly.

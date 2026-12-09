@@ -23,7 +23,6 @@ ROOT_FILES = (
     "LICENSE",
     "NOTICE",
     "THIRD_PARTY_LICENSES.txt",
-    "update-kernelsu.json",
     "scripts/bundle-lib.sh",
     "scripts/runtime-control.sh",
     "scripts/install-runtime.sh",
@@ -43,7 +42,7 @@ ZIP_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Build deterministic KernelSU-Tailscaled ZIP files")
+    parser = argparse.ArgumentParser(description="Build deterministic Tailscale for KSU ZIP files")
     parser.add_argument("--source", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--output", type=Path, default=Path("dist"))
     parser.add_argument("--cache-dir", type=Path, help="Download cache (default: SOURCE/.binary-cache)")
@@ -139,9 +138,9 @@ def build(source: Path, output: Path, cache: Path | None = None, offline: bool =
     binaries = binary_payloads(source, cache if cache is not None else source / ".binary-cache", offline)
     output.mkdir(parents=True, exist_ok=True)
     variants = (
-        ("all", ARCHITECTURES, f"KernelSU-Tailscaled-v{version}.zip"),
-        ("arm", ("arm",), f"KernelSU-Tailscaled-arm-v{version}.zip"),
-        ("arm64", ("arm64",), f"KernelSU-Tailscaled-arm64-v{version}.zip"),
+        ("all", ARCHITECTURES, f"Tailscale-KSU-v{version}.zip"),
+        ("arm", ("arm",), f"Tailscale-KSU-arm-v{version}.zip"),
+        ("arm64", ("arm64",), f"Tailscale-KSU-arm64-v{version}.zip"),
     )
     results = []
     for _, architectures, filename in variants:

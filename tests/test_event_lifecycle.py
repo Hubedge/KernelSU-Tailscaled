@@ -245,7 +245,7 @@ exec "$KST_SHELL" "$BUNDLE_DIR/tailscale/scripts/tailscale-service" "$@"
         self.runtime.start()
         service_dir = self.root / "service.d"
         service_dir.mkdir()
-        hook = service_dir / "kernelsu-tailscaled.sh"
+        hook = service_dir / "tailscale-ksu.sh"
         shutil.copy(ROOT / "scripts/service-entry.sh", hook)
         uninstall = self.mod / "uninstall.sh"
         shutil.copy(ROOT / "uninstall.sh", uninstall)

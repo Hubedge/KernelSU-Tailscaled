@@ -67,9 +67,8 @@ def prepare_dependencies(source: Path, cache: bool = True) -> dict[str, bytes]:
 
 def make_source(root: Path) -> None:
     files = {
-        "module.prop": b"id=kernelsu-tailscaled\nname=KernelSU-Tailscaled\nversion=1.2.3.4\nversionCode=01020304\nauthor=test\ndescription=test\n",
-        "module.json": b'{"metamodule":false,"sourceUrl":"https://github.com/WayneShao/KernelSU-Tailscaled"}\n',
-        "update-kernelsu.json": b"{}\n",
+        "module.prop": b"id=tailscale-ksu\nname=Tailscale for KSU\nversion=1.2.3.4\nversionCode=01020304\nauthor=test\ndescription=test\n",
+        "module.json": b'{"metamodule":false,"sourceUrl":"https://github.com/Hubedge/Tailscale-KSU"}\n',
         "control.sh": b"#!/system/bin/sh\nexit 0\n",
         "tailscale.sh": b"#!/system/bin/sh\nexit 0\n",
         "scripts/bundle-lib.sh": b"#!/system/bin/sh\nexit 0\n",
@@ -79,7 +78,7 @@ def make_source(root: Path) -> None:
         "scripts/migrate-legacy.sh": b"#!/system/bin/sh\nexit 0\n",
         "scripts/status-summary.sh": b"#!/system/bin/sh\nexit 0\n",
         "scripts/hot-finalize.sh": b"#!/system/bin/sh\nexit 0\n",
-        "scripts/service-entry.sh": b"#!/system/bin/sh\n# KernelSU-Tailscaled owned general boot script.\nexit 0\n",
+        "scripts/service-entry.sh": b"#!/system/bin/sh\n# Tailscale for KSU owned general boot script.\nexit 0\n",
         "customize.sh": b"#!/system/bin/sh\nexit 0\n",
         "service.sh": b"#!/system/bin/sh\nexit 0\n",
         "action.sh": b"#!/system/bin/sh\nexit 0\n",
@@ -142,9 +141,9 @@ class TestReleaseBuilder:
         assert first_result.returncode == 0, first_result.stderr
         assert second_result.returncode == 0, second_result.stderr
         expected = {
-            "KernelSU-Tailscaled-v1.2.3.4.zip": "all",
-            "KernelSU-Tailscaled-arm-v1.2.3.4.zip": "arm",
-            "KernelSU-Tailscaled-arm64-v1.2.3.4.zip": "arm64",
+            "Tailscale-KSU-v1.2.3.4.zip": "all",
+            "Tailscale-KSU-arm-v1.2.3.4.zip": "arm",
+            "Tailscale-KSU-arm64-v1.2.3.4.zip": "arm64",
         }
         assert expected.keys() == {path.name for path in first.glob("*.zip")}
         for name, arch in expected.items():
@@ -247,7 +246,7 @@ class TestReleaseBuilder:
             for path in source.rglob("*")
             if path.is_file()
         }
-        with zipfile.ZipFile(output / "KernelSU-Tailscaled-v1.2.3.4.zip") as archive:
+        with zipfile.ZipFile(output / "Tailscale-KSU-v1.2.3.4.zip") as archive:
             assert archive.read("files/tailscale-arm") == b"arm-cli"
             assert (
                 archive.read("files/hev-socks5-tunnel-linux-arm64") == b"arm64-tunnel"

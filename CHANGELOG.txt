@@ -1,44 +1,31 @@
-v2.0.7-beta.5 (unreleased)
+v2.1.0 (unreleased)
 
-- Refresh the manager description after Tailscale login, backend state, and local
-  address changes through an owned notification subscriber, without periodic
-  probes or writes. Stop and recover the subscriber with the runtime.
-- Replace ambiguous "not ready" text with login required, device approval required,
-  starting, stopped, no IPv4 address, or an unavailable status/engine probe.
-  Preserve the description timestamp and file when the displayed state is unchanged.
-
-v2.0.7-beta.4 (development builds)
-
-- Wait for child executables before recording their process identities, fixing
-  intermittent startup, crash recovery, and stop failures.
-- Recheck process disappearance after reading procfs so a concurrent exit does
-  not falsely block shutdown or recovery with an unresolved identity.
-- Separate the module license from bundled binary licenses, retaining all notices
-  in release ZIPs and requiring them during package verification.
-- Add a private tailscale.sh launcher with automatic engine and socket selection,
-  interactive CLI support, and version leases. Available after installation
-  without reboot; adds no global command, system mount, or SUSFS configuration.
-- Prune unreferenced module releases and Tailscale engines after successful
-  updates and at boot, retaining selected, previous, staged, and in-use versions.
-  Defer cleanup during engine recovery and retry cleanup failures.
-  When upgrading from a runtime without version leases, defer initial pruning
-  until the next boot to protect commands still using the older runtime.
-- Bound hot-update finalization health probes so an unresponsive daemon cannot
+- Introduce Tailscale for KSU, maintained at Hubedge/Tailscale-KSU, with module ID
+  tailscale-ksu and private data under /data/adb/tailscale-ksu. This is a separate
+  installation from kernelsu-tailscaled; existing identity is not imported
+  automatically.
+- Bundle official Tailscale 1.106.4 and hev-socks5-tunnel 2.21.0 for ARM and ARM64.
+- Reduce background work with event-driven monitoring and an on-demand official
+  web panel. Automatic recovery respects Stop and Disable.
+- Refresh the manager description when login, backend state, or local addresses
+  change. Replace ambiguous "not ready" text with the actual login, startup,
+  stopped, or unavailable status.
+- Fix intermittent startup, recovery, and shutdown failures caused by process
+  identity races. Bound update health checks so an unresponsive daemon cannot
   indefinitely block lifecycle commands.
-- Update bundled Tailscale/tailscaled to 1.106.4 and hev-socks5-tunnel to 2.21.0
-  for ARM and ARM64, with verified upstream download and payload hashes.
-- Default Android native netfilter management to off, applied and verified
-  through the official CLI while preserving login and other preferences.
-  Advertising subnet or exit routes requires separately managed forwarding/NAT
-  or explicitly opting into NETFILTER_MODE=on.
-- Start the official web panel on demand and show its idle state neutrally.
-- React to filesystem and child-exit events instead of polling processes or
-  periodically refreshing the module summary.
-- Start the official web panel on demand, with event-driven recovery while it
-  is requested.
-- Flush bounded, redacted log output through blocking pipe readers.
-- Android native mode defaults to netfilter off; subnet and exit routing require
-  separately configured forwarding/NAT or an explicit opt-in.
+- Add the private tailscale.sh launcher for interactive Tailscale commands,
+  selecting the active engine and module socket automatically.
+- Remove unused module and engine versions after updates and at boot, preserving
+  selected, previous, staged, and in-use versions.
+- Default Android native netfilter management to off. Subnet and exit routing
+  require separately configured forwarding/NAT or an explicit NETFILTER_MODE=on.
+- Add KernelSU catalog metadata and the catalog-hosted update feed, available
+  after listing. Universal, ARM, and ARM64 ZIPs remain available on GitHub.
+- Retain module, bundled binary, and WebUI dependency license notices.
+
+Known limitation: Android native policy routing can conflict with netd or Mihomo
+on affected devices. Issue #1 remains open and is nonblocking for this release:
+https://github.com/Hubedge/Tailscale-KSU/issues/1
 
 v2.0.5
 
@@ -49,7 +36,8 @@ v2.0.5
 - Recover failed/interrupted engine activation, preserving later stop/disable
   intent. Validate external engines and reject normal updater downgrades.
 - Verify a real Xiaomi 1.102.3 -> 1.104.2 upgrade and OnePlus engine persistence
-  across module reinstall and boot. See docs/releases/v2.0.5.md for details.
+  across module reinstall and boot. See the release notes for details:
+  https://github.com/WayneShao/KernelSU-Tailscaled/releases/tag/v2.0.5
 - Earlier v2.0.5-beta.1 was withdrawn; later candidates were local test builds.
 
 v2.0.4
@@ -90,13 +78,10 @@ https://github.com/WayneShao/KernelSU-Tailscaled/releases/tag/v2.0.0
 - Stable releases explicitly become GitHub Latest. Release pages use their
   version-specific notes, keeping migration instructions ahead of historical logs.
 
-Full release log: docs/releases/v2.0.0.md
-
 v2.0.0-beta.5 (historical prerelease)
 
 Published 2026-09-07. Immutable Release:
 https://github.com/WayneShao/KernelSU-Tailscaled/releases/tag/v2.0.0-beta.5
-Full release log: docs/releases/v2.0.0-beta.5.md
 
 - Renamed the source project to KernelSU-Tailscaled and adopted the independent
   kernelsu-tailscaled module ID. The legacy v1 update feed is preserved.

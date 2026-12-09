@@ -1,9 +1,9 @@
 #!/system/bin/sh
 # shellcheck disable=SC2317
 
-MODDIR=${MODDIR:-/data/adb/modules/kernelsu-tailscaled}
-TS_DIR=${TS_DIR:-/data/adb/kernelsu-tailscaled}
-KST_STAGED_DIR=${KST_STAGED_DIR:-/data/adb/modules_update/kernelsu-tailscaled}
+MODDIR=${MODDIR:-/data/adb/modules/tailscale-ksu}
+TS_DIR=${TS_DIR:-/data/adb/tailscale-ksu}
+KST_STAGED_DIR=${KST_STAGED_DIR:-/data/adb/modules_update/tailscale-ksu}
 KST_BUSYBOX=${KST_BUSYBOX:-/data/adb/ksu/bin/busybox}
 
 summary_file() {

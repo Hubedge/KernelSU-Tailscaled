@@ -1,6 +1,6 @@
 # Repository guidance
 
-KernelSU-Tailscaled packages the official Tailscale engine with an Android
+Tailscale for KSU packages the official Tailscale engine with an Android
 module integration. Keep changes within the requested scope and treat persistent
 identity, runtime ownership, and user-selected lifecycle state as safety
 boundaries.

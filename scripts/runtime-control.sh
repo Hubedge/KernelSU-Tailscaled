@@ -1,9 +1,9 @@
 #!/system/bin/sh
 
-MODDIR=${MODDIR:-/data/adb/modules/kernelsu-tailscaled}
+MODDIR=${MODDIR:-/data/adb/modules/tailscale-ksu}
 MODDIR=$(cd "$MODDIR" && pwd -P) || exit 1
-TS_DIR=${TS_DIR:-/data/adb/kernelsu-tailscaled}
-KST_STAGED_DIR=${KST_STAGED_DIR:-/data/adb/modules_update/kernelsu-tailscaled}
+TS_DIR=${TS_DIR:-/data/adb/tailscale-ksu}
+KST_STAGED_DIR=${KST_STAGED_DIR:-/data/adb/modules_update/tailscale-ksu}
 KST_LEGACY_DIR=${KST_LEGACY_DIR:-/data/adb/tailscale}
 KST_LEGACY_MODULE=${KST_LEGACY_MODULE:-/data/adb/modules/magisk-tailscaled}
 export MODDIR TS_DIR KST_STAGED_DIR KST_LEGACY_DIR KST_LEGACY_MODULE

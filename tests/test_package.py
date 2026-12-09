@@ -52,8 +52,8 @@ def good_entries() -> dict[str, bytes]:
             "NOTICE": b"test notice\n",
             "THIRD_PARTY_LICENSES.txt": b"test third-party licenses\n",
             "module.prop": (
-                b"id=kernelsu-tailscaled\n"
-                b"name=KernelSU-Tailscaled\n"
+                b"id=tailscale-ksu\n"
+                b"name=Tailscale for KSU\n"
                 b"version=1.102.3.1\n"
                 b"versionCode=011020301\n"
                 b"author=test\n"
@@ -208,7 +208,7 @@ class TestPackageVerifier:
     def test_rejects_invalid_module_id(self) -> None:
         entries = good_entries()
         entries["module.prop"] = entries["module.prop"].replace(
-            b"id=kernelsu-tailscaled", b"id=wrong-module"
+            b"id=tailscale-ksu", b"id=wrong-module"
         )
         self.assert_rejected(entries, "unexpected module id")
 

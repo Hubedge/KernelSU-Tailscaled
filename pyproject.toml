@@ -1,5 +1,5 @@
 [project]
-name = "kernelsu-tailscaled"
+name = "tailscale-ksu"
 version = "0.0.0"
 requires-python = ">=3.13"
 

@@ -17,8 +17,8 @@ class TestInstallLifecycle:
     @pytest.fixture(autouse=True)
     def setup_install(self, tmp_path):
         self.base = tmp_path
-        self.module = self.base / "modules/kernelsu-tailscaled"
-        self.staged = self.base / "modules_update/kernelsu-tailscaled"
+        self.module = self.base / "modules/tailscale-ksu"
+        self.staged = self.base / "modules_update/tailscale-ksu"
         self.state = self.base / "state"
         self.legacy = self.base / "legacy"
         self.old_module = self.base / "modules/magisk-tailscaled"
@@ -39,7 +39,7 @@ class TestInstallLifecycle:
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, target)
         (path / "module.prop").write_text(
-            f"id=kernelsu-tailscaled\nversion=2.0.0-beta.{code - 20000000}\nversionCode={code}\n")
+            f"id=tailscale-ksu\nversion=2.0.0-beta.{code - 20000000}\nversionCode={code}\n")
         (path / "engine-version").write_text(engine + "\n")
         (path / "tailscale/scripts/tailscale-service").write_text(
             '#!/bin/sh\n'
@@ -401,7 +401,7 @@ esac
                 (source / f"files/{name}-{arch}").write_text("#!/bin/sh\nexit 0\n")
         result = build(source, self.base / "packages")
         assert result.returncode == 0, result.stderr
-        archive = next((self.base / "packages").glob("KernelSU-Tailscaled-v*.zip"))
+        archive = next((self.base / "packages").glob("Tailscale-KSU-v*.zip"))
         assert zipfile.is_zipfile(archive)
         self.staged.mkdir(parents=True)
         harness = self.base / "install.sh"

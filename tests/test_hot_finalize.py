@@ -16,14 +16,14 @@ class TestHotFinalize:
     @pytest.fixture(autouse=True)
     def setup_finalize(self, tmp_path):
         root = tmp_path
-        self.mod = root / "modules/kernelsu-tailscaled"
+        self.mod = root / "modules/tailscale-ksu"
         self.state = root / "state"
         self.current = self.state / "releases/current"
-        self.staged = root / "modules_update/kernelsu-tailscaled"
+        self.staged = root / "modules_update/tailscale-ksu"
         for path in (self.mod / "webroot", self.current / "webroot", self.current / "bin", self.staged / "webroot", self.state / "run"):
             path.mkdir(parents=True, exist_ok=True)
         for directory in (self.mod, self.current, self.staged):
-            (directory / "module.prop").write_text("id=kernelsu-tailscaled\nversion=2.0.4\nversionCode=20000010\ndescription=test\n")
+            (directory / "module.prop").write_text("id=tailscale-ksu\nversion=2.0.4\nversionCode=20000010\ndescription=test\n")
             for name in ("control.sh", "tailscale.sh", "action.sh", "service.sh", "uninstall.sh"):
                 (directory / name).write_text(name)
             (directory / "webroot/index.html").write_text("web")

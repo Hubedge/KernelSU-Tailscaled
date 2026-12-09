@@ -18,7 +18,7 @@ describe("commandFor", () => {
     "migrate-legacy",
     "apply-staged",
   ] as const)("maps the fixed %s action", (action) => {
-    expect(commandFor(action)).toMatch(new RegExp(`^/data/adb/ksu/bin/busybox timeout -s KILL \\d+ sh /data/adb/modules/kernelsu-tailscaled/control.sh ${action}$`));
+    expect(commandFor(action)).toMatch(new RegExp(`^/data/adb/ksu/bin/busybox timeout -s KILL \\d+ sh /data/adb/modules/tailscale-ksu/control.sh ${action}$`));
   });
 
   it("rejects a raw shell action", () => {

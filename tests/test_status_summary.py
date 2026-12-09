@@ -36,7 +36,7 @@ class TestStatusSummary:
         parser.mkdir(parents=True)
         shutil.copy(ROOT / 'tailscale/scripts/json.awk', parser / 'json.awk')
         self.prop = self.mod / 'module.prop'
-        self.prop.write_text('id=kernelsu-tailscaled\nversion=test\ndescription=old\ncustom=keep\n')
+        self.prop.write_text('id=tailscale-ksu\nversion=test\ndescription=old\ncustom=keep\n')
         (self.bundle / 'engine-version').write_text('1.104.2\n')
         (self.bundle / 'bin/tailscale').write_text('#!/bin/sh\ncat "$TS_DIR/status.json"\n')
         (self.bundle / 'bin/tailscale').chmod(0o755)

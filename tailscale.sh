@@ -1,20 +1,20 @@
 #!/system/bin/sh
 
-cli_error() { printf '%s\n' "KernelSU-Tailscaled: $1" >&2; exit 1; }
+cli_error() { printf '%s\n' "Tailscale for KSU: $1" >&2; exit 1; }
 
 # Both spellings are accepted by Go's flag parser. Keep this entrypoint scoped
 # to the module even when the caller supplies flags after the subcommand.
 for argument in "$@"; do
   case "$argument" in
     --socket|-socket|--socket=*|-socket=*)
-      printf '%s\n' 'KernelSU-Tailscaled: socket overrides are not supported by this launcher' >&2
+      printf '%s\n' 'Tailscale for KSU: socket overrides are not supported by this launcher' >&2
       exit 2
       ;;
   esac
 done
 
 MODDIR=$(cd "${0%/*}" && pwd -P) || exit 1
-TS_DIR=${TS_DIR:-/data/adb/kernelsu-tailscaled}
+TS_DIR=${TS_DIR:-/data/adb/tailscale-ksu}
 case "$TS_DIR" in /*) ;; *) cli_error invalid-state-root ;; esac
 [ ! -L "$TS_DIR" ] && [ ! -L "$TS_DIR/releases" ] || cli_error symlink-state-root
 [ -L "$TS_DIR/current" ] || cli_error 'No active runtime; install or explicitly start the module first'

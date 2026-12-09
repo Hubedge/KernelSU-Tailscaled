@@ -10,7 +10,7 @@ case "$ARCH" in
   *) abort "Unsupported architecture: $ARCH" ;;
 esac
 
-ui_print "- Installing KernelSU-Tailscaled for $F_ARCH"
+ui_print "- Installing Tailscale for KSU for $F_ARCH"
 unzip -oq "$ZIPFILE" -x 'META-INF/*' 'files/*' -d "$MODPATH" || abort "Module extraction failed"
 mkdir -p "$MODPATH/bin" || abort "Candidate directory creation failed"
 unzip -p "$ZIPFILE" "files/tailscale-$F_ARCH" > "$MODPATH/bin/tailscale" || abort "Missing tailscale binary"

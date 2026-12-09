@@ -66,7 +66,7 @@ jobs:
       - name: Download verified packages
         uses: actions/download-artifact@v8
         with:
-          name: KernelSU-Tailscaled-packages
+          name: Tailscale-KSU-packages
           path: dist
           run-id: ${{ inputs.build_run_id }}
           github-token: ${{ github.token }}
@@ -89,11 +89,9 @@ jobs:
           if ! release_id=$(gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json databaseId --jq .databaseId); then
             flags=()
             case "$RELEASE_TAG" in *-*) flags+=(--prerelease --latest=false) ;; esac
-            notes_file="docs/releases/$RELEASE_TAG.md"
-            [ -f "$notes_file" ] || notes_file=CHANGELOG.txt
             gh release create "$RELEASE_TAG" dist/*.zip -R "$GITHUB_REPOSITORY" \
               --verify-tag --draft "${flags[@]}" \
-              --title "KernelSU-Tailscaled $RELEASE_TAG" --notes-file "$notes_file"
+              --title "Tailscale for KSU $RELEASE_TAG" --notes-file CHANGELOG.txt
             release_id=$(gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json databaseId --jq .databaseId)
           fi
           case "$release_id" in ''|*[!0-9]*) exit 1 ;; esac

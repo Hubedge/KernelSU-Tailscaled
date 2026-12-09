@@ -61,13 +61,13 @@ class TestCompleteInstall:
         output = self.base / name
         built = test_release_builder.build(self.source, output)
         assert built.returncode == 0, built.stdout + built.stderr
-        return next(output.glob("KernelSU-Tailscaled-v*.zip"))
+        return next(output.glob("Tailscale-KSU-v*.zip"))
 
     def device(self, name):
         base = self.base / name
-        active = base / "modules/kernelsu-tailscaled"
+        active = base / "modules/tailscale-ksu"
         active.mkdir(parents=True)
-        (active / "module.prop").write_text("id=kernelsu-tailscaled\n")
+        (active / "module.prop").write_text("id=tailscale-ksu\n")
         (active / "update").touch()
         commands = base / "commands"
         commands.mkdir()
@@ -79,8 +79,8 @@ class TestCompleteInstall:
                     KST_SERVICE_DIR=str(base / "service.d"),
                     TS_DIR=str(base / "state"), KST_LEGACY_DIR=str(base / "legacy"),
                     KST_LEGACY_MODULE=str(base / "modules/magisk-tailscaled"),
-                    MODPATH=str(base / "modules_update/kernelsu-tailscaled"),
-                    KST_STAGED_DIR=str(base / "modules_update/kernelsu-tailscaled"),
+                    MODPATH=str(base / "modules_update/tailscale-ksu"),
+                    KST_STAGED_DIR=str(base / "modules_update/tailscale-ksu"),
                     TRACE=str(base / "trace"), BOOTMODE="true", ARCH="arm64",
                     KST_LOCK_TIMEOUT="2", PATH=str(commands) + ":" + os.environ["PATH"])
 
@@ -130,7 +130,7 @@ touch "$KST_ACTIVE_DIR/update"
                 assert (file.stat().st_uid, file.stat().st_gid) == (0, 0)
         assert (Path(env["TS_DIR"]) / "run/fake-running").is_file()
         assert not (active / "scripts").exists(), "Manager publication must remain thin"
-        hook = Path(env["KST_SERVICE_DIR"]) / "kernelsu-tailscaled.sh"
+        hook = Path(env["KST_SERVICE_DIR"]) / "tailscale-ksu.sh"
         assert (current / "scripts/service-entry.sh").read_bytes() == hook.read_bytes()
         assert hook.stat().st_mode & 0o777 == 0o755
         with zipfile.ZipFile(self.archive) as package:
@@ -259,7 +259,7 @@ touch "$KST_ACTIVE_DIR/update"
         self.install(env)
         before = self.presentation(env)
         trace = Path(env["TRACE"]).read_bytes()
-        hook = Path(env["KST_SERVICE_DIR"]) / "kernelsu-tailscaled.sh"
+        hook = Path(env["KST_SERVICE_DIR"]) / "tailscale-ksu.sh"
         hook.write_text("#!/bin/sh\n# independently owned\n")
         self.install(env, ok=False)
         assert before == self.presentation(env)

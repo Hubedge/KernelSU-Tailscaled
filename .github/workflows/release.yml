@@ -83,11 +83,11 @@ jobs:
         run: |
           version=$(sed -n 's/^version=//p' module.prop)
           python scripts/verify-package.py \
-            --zip "dist/KernelSU-Tailscaled-v${version}.zip" --arch all
+            --zip "dist/Tailscale-KSU-v${version}.zip" --arch all
           python scripts/verify-package.py \
-            --zip "dist/KernelSU-Tailscaled-arm-v${version}.zip" --arch arm
+            --zip "dist/Tailscale-KSU-arm-v${version}.zip" --arch arm
           python scripts/verify-package.py \
-            --zip "dist/KernelSU-Tailscaled-arm64-v${version}.zip" --arch arm64
+            --zip "dist/Tailscale-KSU-arm64-v${version}.zip" --arch arm64
 
       - name: Verify reproducible package bytes
         run: |
@@ -103,7 +103,7 @@ jobs:
       - name: Upload verified packages
         uses: actions/upload-artifact@v7
         with:
-          name: KernelSU-Tailscaled-packages
+          name: Tailscale-KSU-packages
           path: dist/*.zip
           if-no-files-found: error
           retention-days: 14

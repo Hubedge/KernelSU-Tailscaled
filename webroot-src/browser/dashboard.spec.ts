@@ -80,7 +80,7 @@ test("connected status and stable toolbar", async ({ page }, info) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await mockBridge(page, running);
-  await expect(page.getByRole("heading", { name: "KernelSU-Tailscaled" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tailscale for KSU" })).toBeVisible();
   await expect(page.locator(".device-name")).toHaveText("pkx110");
   await checkLayout(page);
   await page.screenshot({ path: info.outputPath("running.png"), fullPage: true });

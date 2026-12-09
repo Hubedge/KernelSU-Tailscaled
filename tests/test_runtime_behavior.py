@@ -365,7 +365,8 @@ class TestRuntimeBehavior(RuntimeHarness):
         busybox.write_text(
             '#!/bin/sh\n'
             'if [ "$1" = awk ] && [ "$3" = "$BUNDLE_DIR/tailscale/scripts/process-args.awk" ]; then\n'
-            '  echo $$ > "$FIXTURE_ROOT/argument-reader.pid"\n'
+            '  echo $$ > "$FIXTURE_ROOT/argument-reader.pid.tmp"\n'
+            '  mv "$FIXTURE_ROOT/argument-reader.pid.tmp" "$FIXTURE_ROOT/argument-reader.pid"\n'
             '  exec sleep 30\n'
             'fi\n'
             f'exec "{backend}" "$@"\n'

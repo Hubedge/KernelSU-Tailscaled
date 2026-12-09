@@ -2,11 +2,11 @@
 
 ENTRY_DIR=$(cd "${0%/*}" && pwd -P) || exit 1
 case "$ENTRY_DIR" in
-  /data/adb/modules_update/kernelsu-tailscaled) MODDIR=${MODDIR:-/data/adb/modules/kernelsu-tailscaled} ;;
+  /data/adb/modules_update/tailscale-ksu) MODDIR=${MODDIR:-/data/adb/modules/tailscale-ksu} ;;
   *) MODDIR=${MODDIR:-$ENTRY_DIR} ;;
 esac
 MODDIR=$(cd "$MODDIR" && pwd -P) || exit 1
-TS_DIR=${TS_DIR:-/data/adb/kernelsu-tailscaled}
+TS_DIR=${TS_DIR:-/data/adb/tailscale-ksu}
 BUNDLE_DIR=$ENTRY_DIR
 # Boot alone reconciles the manager's newly activated ZIP with the selected runtime.
 if { [ "${1:-}" != boot ] || [ ! -f "$ENTRY_DIR/update" ]; } && \
