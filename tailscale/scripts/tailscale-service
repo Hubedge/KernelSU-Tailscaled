@@ -104,6 +104,11 @@ status_json() {
     if [ "$config_ok" = 1 ] && tcp_ready "$WEB_LISTEN"; then web=running; else web=unknown; fi
   fi
   if [ "$daemon" = running ]; then
+    if ! owned_alive "$NOTIFY_PID" "$TAILSCALE_BIN" "--socket=$SOCKET_FILE" ||
+      ! owned_alive "$RUN_DIR/notify-log.pid" "$SCRIPT_DIR/notify-filter.awk" ||
+      ! owned_alive "$RUN_DIR/notify-parent.pid" "$PROCESS_SCRIPT" notify; then
+      diagnostic summary-unavailable warning 'Summary notifications are unavailable; restart to restore automatic description updates'
+    fi
     if ! tailscale_status=$(cli_json status status --json); then
       tailscale_status=null
       diagnostic api-unavailable error 'Tailscale status timed out, failed, or contained malformed JSON'
@@ -163,7 +168,7 @@ status_json() {
   if [ -f "$RUN_DIR/activation-failure" ]; then diagnostic activation-failed error 'Runtime activation failed; inspect retained runtime versions'; fi
   if [ -d "$TS_DIR/engine-transaction" ]; then diagnostic engine-update-interrupted warning 'Engine update recovery is pending; start the service to restore the previous engine and saved identity'; fi
   if [ -f "$TS_DIR/migration-awaiting-enable" ]; then diagnostic migration-awaiting-enable info 'Migrated identity is preserved; explicit enable or start is required'; fi
-  for failure in tailscaled web tunnel; do
+  for failure in tailscaled web tunnel notify; do
     [ -f "$RUN_DIR/$failure-recovery-failure" ] || continue
     if [ "$(cat "$RUN_DIR/$failure-recovery-failure")" = exhausted ]; then
       diagnostic recovery-exhausted error "$failure recovery exhausted; explicit Restart required"

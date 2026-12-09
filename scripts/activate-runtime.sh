@@ -9,15 +9,17 @@ kst_stop_generation() (
     printf '0\n' > "$RUN_DIR/wanted" || exit 1
     stop_owned "$INOTIFY_PID" "$old/tailscale/scripts/tailscale-inotify-handler" "$MODDIR" || exit 1
     old_engine=$(BUNDLE_DIR="$old" engine_select && printf '%s\n' "$ENGINE_DIR") || exit 1
-    for name in web tunnel tailscaled; do
+    for name in notify web tunnel tailscaled; do
       rm -f "$RUN_DIR/$name-committed"
       stop_owned "$RUN_DIR/$name-parent.pid" "$old/tailscale/scripts/tailscale-process" "$name" || exit 1
       case "$name" in
-        web) stop_owned "$WEB_PID" "$old_engine/bin/tailscale" "--socket=$SOCKET_FILE" || exit 1 ;;
+        notify|web) stop_owned "$RUN_DIR/$name.pid" "$old_engine/bin/tailscale" "--socket=$SOCKET_FILE" || exit 1 ;;
         tunnel) stop_owned "$TUNNEL_PID" "$old/bin/hev-socks5-tunnel" || exit 1 ;;
         tailscaled) stop_owned "$DAEMON_PID" "$old_engine/bin/tailscaled" "--socket=$SOCKET_FILE" || exit 1 ;;
       esac
-      stop_owned "$RUN_DIR/$name-log.pid" "$old/tailscale/scripts/log-filter.awk" || exit 1
+      filter="$old/tailscale/scripts/log-filter.awk"
+      [ "$name" != notify ] || filter="$old/tailscale/scripts/notify-filter.awk"
+      stop_owned "$RUN_DIR/$name-log.pid" "$filter" || exit 1
     done
   fi
   kst_runtime "$old" stop

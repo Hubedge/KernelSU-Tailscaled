@@ -38,9 +38,10 @@ sanitize() {
 
 BUNDLE_DIR=${BUNDLE_DIR:-$TS_DIR/current}
 ENGINE_DIR=$BUNDLE_DIR
+engine_available=true
 if [ -f "$BUNDLE_DIR/tailscale/scripts/engine-lib.sh" ]; then
   . "$BUNDLE_DIR/tailscale/scripts/engine-lib.sh"
-  engine_select || exit 1
+  engine_select || engine_available=false
 fi
 version=$(sed -n '1p' "$ENGINE_DIR/engine-version" 2>/dev/null)
 lifecycle=$(sed -n '1p' "$TS_DIR/run/lifecycle" 2>/dev/null)
@@ -52,17 +53,25 @@ case "$lifecycle" in
   failed) state='service failed' ;;
   *) state="service $lifecycle" ;;
 esac
-ip='not ready'
+ip='status unavailable'
 cli="$ENGINE_DIR/bin/tailscale"
-if [ -x "$cli" ]; then
+if [ "$engine_available" != true ]; then
+  ip='engine unavailable'
+elif [ ! -x "$cli" ]; then
+  ip='CLI unavailable'
+elif [ "$lifecycle" = stopped ] || [ "$lifecycle" = disabled ]; then
+  ip='Tailscale stopped'
+else
+  # One bounded snapshot gives both backend state and addresses. An address
+  # alone does not tell us whether the user has stopped or logged out upstream.
   if [ -x "$KST_BUSYBOX" ]; then
-    candidate=$("$KST_BUSYBOX" timeout -s KILL "${KST_CLI_TIMEOUT:-3}" "$cli" --socket="$TS_DIR/run/tailscaled.sock" ip -4 2>/dev/null) || candidate=
+    candidate=$(ulimit -f 1024; "$KST_BUSYBOX" timeout -s KILL "${KST_CLI_TIMEOUT:-3}" "$cli" --socket="$TS_DIR/run/tailscaled.sock" status --json --peers=false 2>/dev/null) || candidate=
+    parsed=$(printf '%s' "$candidate" | "$KST_BUSYBOX" awk -v action=summary -f "$BUNDLE_DIR/tailscale/scripts/json.awk") || parsed=
   else
-    candidate=$(timeout -s KILL "${KST_CLI_TIMEOUT:-3}" "$cli" --socket="$TS_DIR/run/tailscaled.sock" ip -4 2>/dev/null) || candidate=
+    candidate=$(ulimit -f 1024; timeout -s KILL "${KST_CLI_TIMEOUT:-3}" "$cli" --socket="$TS_DIR/run/tailscaled.sock" status --json --peers=false 2>/dev/null) || candidate=
+    parsed=$(printf '%s' "$candidate" | awk -v action=summary -f "$BUNDLE_DIR/tailscale/scripts/json.awk") || parsed=
   fi
-  candidate=${candidate%%'
-'*}
-  case "$candidate" in [0-9]*.[0-9]*.[0-9]*.[0-9]*) ip=$candidate ;; esac
+  [ -z "$parsed" ] || ip=$parsed
 fi
 ui='UI unavailable'
 [ -S "$TS_DIR/run/tailscaled.sock" ] && ui='UI ready'

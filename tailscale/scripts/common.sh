@@ -19,6 +19,7 @@ LAUNCH_SCRIPT="$SCRIPT_DIR/tailscale-launch"
 DAEMON_SCRIPT="$SCRIPT_DIR/tailscale-daemon"
 WEB_SCRIPT="$SCRIPT_DIR/tailscale-web"
 TUNNEL_SCRIPT="$SCRIPT_DIR/tailscale-tunnel"
+NOTIFY_SCRIPT="$SCRIPT_DIR/tailscale-notify"
 SUPERVISOR_PID="$RUN_DIR/supervisor.pid"
 PROCESS_SCRIPT="$SCRIPT_DIR/tailscale-process"
 INOTIFY_SCRIPT="$SCRIPT_DIR/tailscale-inotify"
@@ -28,6 +29,7 @@ KST_SERVICE_DIR=${KST_SERVICE_DIR:-/data/adb/service.d}
 DAEMON_PID="$RUN_DIR/tailscaled.pid"
 WEB_PID="$RUN_DIR/web.pid"
 TUNNEL_PID="$RUN_DIR/tunnel.pid"
+NOTIFY_PID="$RUN_DIR/notify.pid"
 KST_SHELL=${KST_SHELL:-/system/bin/sh}
 KST_BUSYBOX=${KST_BUSYBOX:-/data/adb/ksu/bin/busybox}
 KST_LOCK_TIMEOUT=${KST_LOCK_TIMEOUT:-15}
@@ -510,18 +512,20 @@ record_background() {
 }
 
 launch_logged() {
-  local name="$1" record="$2" identity="$3" required="$4" fifo logger_handoff child_handoff deadline
+  local name="$1" record="$2" identity="$3" required="$4" fifo logger_handoff child_handoff deadline filter
   shift 4
+  filter="$SCRIPT_DIR/log-filter.awk"
+  [ "$name" != notify ] || filter="$SCRIPT_DIR/notify-filter.awk"
   stop_process_parent "$name" || return 1
   fifo="$RUN_DIR/$name.fifo"
   stop_owned "$record" "$identity" "$required" || return 1
-  stop_owned "$RUN_DIR/$name-log.pid" "$SCRIPT_DIR/log-filter.awk" || return 1
+  stop_owned "$RUN_DIR/$name-log.pid" "$filter" || return 1
   rm -f "$fifo"
   mkfifo -m 0600 "$fifo" || return 1
   if [ -x "$KST_BUSYBOX" ]; then
-    spawn_background "$name-log" input "$fifo" "$KST_BUSYBOX" awk -v persistent=1 -v destination="$LOG_DIR/$name.log" -f "$SCRIPT_DIR/log-filter.awk" || return 1
+    spawn_background "$name-log" input "$fifo" "$KST_BUSYBOX" awk -v persistent=1 -v destination="$LOG_DIR/$name.log" -f "$filter" || return 1
   else
-    spawn_background "$name-log" input "$fifo" awk -v persistent=1 -v destination="$LOG_DIR/$name.log" -f "$SCRIPT_DIR/log-filter.awk" || return 1
+    spawn_background "$name-log" input "$fifo" awk -v persistent=1 -v destination="$LOG_DIR/$name.log" -f "$filter" || return 1
   fi
   logger_handoff=$LAUNCHED_HANDOFF
   if ! spawn_background "$name" quiet /dev/null "$KST_SHELL" "$PROCESS_SCRIPT" "$name" "$fifo" "$record" "$identity" "$required" "${KST_PROCESS_RECOVERY:-true}" "$@"; then
@@ -530,7 +534,7 @@ launch_logged() {
   fi
   child_handoff=$LAUNCHED_HANDOFF
   if ! record_background "$child_handoff" "$RUN_DIR/$name-parent.pid" "$PROCESS_SCRIPT" "$name" ||
-    ! record_background "$logger_handoff" "$RUN_DIR/$name-log.pid" "$SCRIPT_DIR/log-filter.awk"; then
+    ! record_background "$logger_handoff" "$RUN_DIR/$name-log.pid" "$filter"; then
     cancel_background "$child_handoff"
     cancel_background "$logger_handoff"
     stop_process_parent "$name"
@@ -575,7 +579,9 @@ remember_module_state() {
 }
 
 stop_logger() {
-  stop_owned "$RUN_DIR/$1-log.pid" "$SCRIPT_DIR/log-filter.awk" || return 1
+  local filter="$SCRIPT_DIR/log-filter.awk"
+  [ "$1" != notify ] || filter="$SCRIPT_DIR/notify-filter.awk"
+  stop_owned "$RUN_DIR/$1-log.pid" "$filter" || return 1
   rm -f "$RUN_DIR/$1.fifo"
 }
 

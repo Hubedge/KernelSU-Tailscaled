@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import json
 import os
+import select
 import signal
 import socket
 import sys
@@ -53,7 +54,32 @@ elif name == 'tailscale':
         sock.bind((host, int(port)))
         sock.listen()
         serve(sock)
+    elif 'watch-ipn' in args:
+        # Match the pinned CLI's pretty JSON framing and block on events.
+        # The daemon connection becomes readable when its process exits.
+        daemon = socket.socket(socket.AF_UNIX)
+        daemon.connect(option('--socket'))
+        events = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        path = root / 'notify.sock'
+        path.unlink(missing_ok=True)
+        events.bind(str(path))
+        with (root / 'notify-starts').open('a') as stream:
+            stream.write(str(os.getpid()) + '\n')
+        print(json.dumps({'State': 6}, indent='\t'), flush=True)
+        try:
+            while True:
+                ready, _, _ = select.select([daemon, events], [], [])
+                if daemon in ready:
+                    break
+                if events in ready:
+                    event = json.loads(events.recv(65536))
+                    print(json.dumps(event, indent='\t'), flush=True)
+        finally:
+            path.unlink(missing_ok=True)
     elif 'status' in args:
+        if (root / 'trace-queries').exists():
+            with (root / 'status-calls').open('a') as stream:
+                stream.write(' '.join(args) + '\n')
         if (root / 'cli-hang').exists():
             time.sleep(20)
         print((root / 'status.json').read_text())

@@ -30,7 +30,7 @@ authorized() {
     owned_alive "$RUN_DIR/$name-parent.pid" "$PROCESS_SCRIPT" "$name" &&
     [ "$(cat "$RUN_DIR/$name-committed" 2>/dev/null)" = "$$" ] &&
     [ "$(cat "$RUN_DIR/wanted" 2>/dev/null)" = 1 ] && ! module_disabled || return 1
-  case "$name" in web) web_requested ;; *) return 0 ;; esac
+  case "$name" in web) web_requested ;; notify) daemon_running ;; *) return 0 ;; esac
 }
 lock_recovery() {
   exec 9>"$RUN_DIR/control.lock" || return 1
@@ -94,6 +94,7 @@ ready() {
           return 0
         fi ;;
       web) tcp_ready "$WEB_LISTEN" && return 0 ;;
+      notify) daemon_running && return 0 ;;
       tunnel)
         if "$KST_SHELL" "$TUNNEL_SCRIPT" health; then
           bounded 1 ip route add 100.64.0.0/10 dev "$TUN_NAME" metric 5 >/dev/null 2>&1 || return 1
@@ -153,6 +154,7 @@ while :; do
     # Stop only the recorded executable, retaining ambiguous live records.
     stop_owned "$record" "$identity" "$required" || { unlock_recovery; continue; }
     if [ "$name" = tailscaled ]; then
+      "$KST_SHELL" "$NOTIFY_SCRIPT" stop 9>&9 || { unlock_recovery; continue; }
       "$KST_SHELL" "$WEB_SCRIPT" stop 9>&9 || { unlock_recovery; continue; }
       "$KST_SHELL" "$TUNNEL_SCRIPT" stop 9>&9 || { unlock_recovery; continue; }
       rm -f "$SOCKET_FILE"
@@ -192,6 +194,7 @@ while :; do
     fi
     if launch_child "$@" && ready; then
       if [ "$name" = tailscaled ]; then
+        "$KST_SHELL" "$NOTIFY_SCRIPT" start 9>&9 || log WARN 'Summary notification subscriber recovery failed'
         "$KST_SHELL" "$TUNNEL_SCRIPT" start 9>&9 || log WARN 'Userspace helper recovery failed'
         if web_requested; then "$KST_SHELL" "$WEB_SCRIPT" start 9>&9 || log WARN 'Official web panel recovery failed'; fi
       fi

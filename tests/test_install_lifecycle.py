@@ -30,10 +30,10 @@ class TestInstallLifecycle:
 
     def make_bundle(self, path, code, engine="1.102.3", fail=False):
         path.mkdir(parents=True, exist_ok=True)
-        for name in ("control.sh", "scripts/bundle-lib.sh", "scripts/activate-runtime.sh",
+        for name in ("control.sh", "tailscale.sh", "scripts/bundle-lib.sh", "scripts/activate-runtime.sh",
                      "scripts/migrate-legacy.sh", "scripts/runtime-control.sh",
                      "scripts/status-summary.sh", "scripts/hot-finalize.sh",
-                     "tailscale/scripts/common.sh", "tailscale/scripts/engine-lib.sh",
+                     "tailscale/scripts/common.sh", "tailscale/scripts/json.awk", "tailscale/scripts/engine-lib.sh",
                      "tailscale/scripts/engine-update.sh"):
             target = path / name
             target.parent.mkdir(parents=True, exist_ok=True)

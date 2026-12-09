@@ -84,6 +84,28 @@ function ips(id,    i,s) {
         if(type[i]=="string" && s ~ /^[0-9a-fA-F:.]+$/) print s
     }
 }
+function summary(    backend,id,i,s,a,n,j,valid) {
+    id=member(root,"BackendState")
+    if(type[id]!="string") fail()
+    backend=substr(value[id],2,length(value[id])-2)
+    if(backend=="NeedsLogin") { print "login required"; return }
+    if(backend=="NeedsMachineAuth") { print "device approval required"; return }
+    if(backend=="Stopped") { print "Tailscale stopped"; return }
+    if(backend=="Starting" || backend=="NoState") { print "Tailscale starting"; return }
+    if(backend!="Running") { print "Tailscale state unknown"; return }
+    id=member(root,"TailscaleIPs")
+    if(type[id]!="[") fail()
+    for(i=first[id];i;i=nextnode[i]) {
+        if(type[i]!="string") fail()
+        s=substr(value[i],2,length(value[i])-2)
+        n=split(s,a,"."); valid=(n==4)
+        for(j=1;j<=n;j++)
+            if(a[j] !~ /^(0|[1-9][0-9]?[0-9]?)$/ || a[j]+0>255) valid=0
+        if(valid) { print s; return }
+        if(index(s,":")==0) fail()
+    }
+    print "no IPv4 address"
+}
 { input=input $0 "\n"; if(length(input)>524288) fail() }
 END {
     if(bad) exit 1
@@ -95,7 +117,8 @@ END {
     } else if(action=="backend") {
         id=member(root,"BackendState"); if(type[id]!="string") fail()
         print substr(value[id],2,length(value[id])-2)
-    } else if(action=="ips") ips(member(root,"TailscaleIPs"))
+    } else if(action=="summary") summary()
+    else if(action=="ips") ips(member(root,"TailscaleIPs"))
     else if(action=="peer-ips") {
         peers=member(root,"Peer")
         for(peer=first[peers];peer;peer=nextnode[peer]) ips(member(peer,"TailscaleIPs"))

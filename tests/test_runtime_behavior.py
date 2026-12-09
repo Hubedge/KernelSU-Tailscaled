@@ -176,19 +176,23 @@ class TestRuntimeBehavior(RuntimeHarness):
         (scripts / 'status-summary.sh').write_text('#!/bin/sh\necho summary >> "$FIXTURE_ROOT/summaries"\n')
         (scripts / 'hot-finalize.sh').write_text('#!/bin/sh\necho finalize >> "$FIXTURE_ROOT/finalizations"\n')
         self.start()
+        deadline = time.monotonic() + 5
+        while not (self.root / 'summaries').exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert (self.root / 'summaries').read_text() == 'summary\n'
         # Startup permission/lock setup has completed. Record persistent changes.
         time.sleep(0.3)
         before = {path: path.stat().st_ctime_ns for path in
                   [self.state, self.state / 'run', self.state / 'logs', self.state / 'config',
                    self.state / 'run/control.lock']}
         time.sleep(2.2)
-        assert not (self.root / 'summaries').exists()
+        assert (self.root / 'summaries').read_text() == 'summary\n'
         assert not (self.root / 'finalizations').exists()
         assert before == {path: path.stat().st_ctime_ns for path in before}
-        for name in ['tailscaled-parent', 'web-parent']:
+        for name in ['tailscaled-parent', 'web-parent', 'notify-parent']:
             pid = (self.state / 'run' / f'{name}.pid').read_text().splitlines()[0]
             children = Path(f'/proc/{pid}/task/{pid}/children').read_text().split()
-            executable = (self.state / 'run' / ('tailscaled.pid' if name == 'tailscaled-parent' else 'web.pid')).read_text().splitlines()[0]
+            executable = (self.state / 'run' / name.replace('-parent', '')).with_suffix('.pid').read_text().splitlines()[0]
             assert [executable] == children, 'Idle parent must only wait for its executable'
 
     def test_manager_disable_and_enable_apply_immediately(self):

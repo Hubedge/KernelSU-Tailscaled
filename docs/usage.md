@@ -52,6 +52,22 @@ The dashboard reports lifecycle, owned processes, interface and applicable
 routes, upstream health warnings, preferences, and runtime versions separately.
 Local health checks cannot establish end-to-end peer connectivity.
 
+The manager description refreshes on lifecycle actions and Tailscale backend or
+local-node changes, including login and address assignment. A notification
+subscriber waits between events; no periodic summary probe runs. Its processes
+stop with the daemon, and its CLI uses bounded recovery after unexpected exits.
+The timestamp changes only when the displayed description changes.
+
+The address field shows the current IPv4 address when the upstream backend is
+running, or a condition such as `login required`, `device approval required`,
+`Tailscale starting`, `Tailscale stopped`, or `no IPv4 address`. `status unavailable`
+means the bounded status query failed, timed out, or returned an invalid reply;
+`engine unavailable` and `CLI unavailable` identify selection or executable
+problems. These conditions are separate from service lifecycle. `UI ready` in
+this description indicates the local daemon socket exists; the dashboard reports
+the official web panel separately. If notification processes are unavailable,
+the dashboard reports a warning and an explicit Restart restores the subscriber.
+
 The controller is available at:
 
 ```text

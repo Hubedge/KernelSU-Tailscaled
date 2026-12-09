@@ -1,4 +1,13 @@
-v2.0.7-beta.4 (unreleased)
+v2.0.7-beta.5 (unreleased)
+
+- Refresh the manager description after Tailscale login, backend state, and local
+  address changes through an owned notification subscriber, without periodic
+  probes or writes. Stop and recover the subscriber with the runtime.
+- Replace ambiguous "not ready" text with login required, device approval required,
+  starting, stopped, no IPv4 address, or an unavailable status/engine probe.
+  Preserve the description timestamp and file when the displayed state is unchanged.
+
+v2.0.7-beta.4 (development builds)
 
 - Wait for child executables before recording their process identities, fixing
   intermittent startup, crash recovery, and stop failures.

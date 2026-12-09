@@ -1,0 +1,43 @@
+#!/system/bin/sh
+SCRIPT_DIR=${0%/*}
+. "$SCRIPT_DIR/common.sh"
+
+notify_stop() {
+  stop_process_parent notify || return 1
+  stop_owned "$NOTIFY_PID" "$TAILSCALE_BIN" "--socket=$SOCKET_FILE" || return 1
+  stop_logger notify
+}
+notify_start() {
+  module_disabled && return 1
+  daemon_running || return 1
+  owned_alive "$NOTIFY_PID" "$TAILSCALE_BIN" "--socket=$SOCKET_FILE" && return 0
+  launch_logged notify "$NOTIFY_PID" "$TAILSCALE_BIN" "--socket=$SOCKET_FILE" \
+    "$TAILSCALE_BIN" --socket="$SOCKET_FILE" debug watch-ipn --initial \
+    --peer-changes=false --peer-patches=false || return 1
+  commit_process notify
+}
+notify_refresh() {
+  # Queued events must not overwrite a later Stop or a replacement generation.
+  [ "$(cat "$RUN_DIR/wanted" 2>/dev/null)" = 1 ] && ! module_disabled &&
+    daemon_running &&
+    owned_alive "$NOTIFY_PID" "$TAILSCALE_BIN" "--socket=$SOCKET_FILE" &&
+    owned_alive "$RUN_DIR/notify-parent.pid" "$PROCESS_SCRIPT" notify || return 0
+  [ ! -f "$BUNDLE_DIR/scripts/status-summary.sh" ] ||
+    bounded 5 sh "$BUNDLE_DIR/scripts/status-summary.sh" >/dev/null 2>&1
+}
+case "$1" in
+  start) with_control_lock notify_start ;;
+  stop) with_control_lock notify_stop ;;
+  refresh)
+    # Startup/recovery may hold the controller lock longer than an interactive
+    # command's budget. Block in flock so the initial event is not lost, without
+    # polling; authorization is rechecked after a later Stop releases the lock.
+    exec 9>"$RUN_DIR/control.lock" || exit 1
+    if [ -x "$KST_BUSYBOX" ]; then
+      "$KST_BUSYBOX" flock -x 9 9>&9 || exit 1
+    else
+      flock -x 9 9>&9 || exit 1
+    fi
+    notify_refresh 9>&9 ;;
+  *) exit 2 ;;
+esac
