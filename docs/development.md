@@ -6,7 +6,7 @@ Run the Python runtime, install, package, and release tests from the repository
 root with [uv](https://docs.astral.sh/uv/getting-started/installation/):
 
 ```sh
-uv run --locked pytest
+uv run --locked pytest -n 4
 ```
 
 uv selects Python from `.python-version`, downloads it if needed, and creates
@@ -14,6 +14,9 @@ uv selects Python from `.python-version`, downloads it if needed, and creates
 command; `--locked` fails if the lockfile needs updating. After deliberately
 changing dependencies in `pyproject.toml`, run `uv lock` and commit both files.
 
+The full suite runs on four pytest-xdist workers. Runtime tests use separate
+temporary state directories and ephemeral ports; keep new fixtures isolated so
+they can run concurrently. Use `uv run --locked pytest` for serial debugging.
 Pytest runs quietly by default and captures test output. Use
 `uv run --locked pytest -vv` for individual test names, `-s` for live output, or
 a test path or `-k EXPRESSION` to select cases. Use plain assertions, fixtures for

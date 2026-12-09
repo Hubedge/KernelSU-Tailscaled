@@ -136,6 +136,8 @@ exec "$KST_SHELL" "$BUNDLE_DIR/tailscale/scripts/tailscale-service" "$@"
         assert self.status()["components"]["daemon"] == "running"
 
     def test_recovery_exhausts_five_attempts_and_restart_resets_budget(self):
+        # Exercise the retry budget; the dedicated backoff test checks delays.
+        self.runtime.set_config(self.runtime.config.replace("RESTART_BACKOFF_MAX=4", "RESTART_BACKOFF_MAX=1"))
         self.runtime.start()
         (self.root / "daemon-fail").touch()
         os.kill(self.pid("tailscaled"), signal.SIGKILL)
