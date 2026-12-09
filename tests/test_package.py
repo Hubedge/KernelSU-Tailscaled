@@ -58,6 +58,7 @@ def good_entries() -> dict[str, bytes]:
             ),
             "module.json": b'{"metamodule":false}\n',
             "control.sh": b"#!/system/bin/sh\nexit 0\n",
+            "tailscale.sh": b"#!/system/bin/sh\nexit 0\n",
             "scripts/bundle-lib.sh": b"#!/system/bin/sh\nexit 0\n",
             "scripts/runtime-control.sh": b"#!/system/bin/sh\nexit 0\n",
             "scripts/install-runtime.sh": b"#!/system/bin/sh\nexit 0\n",
@@ -99,7 +100,7 @@ def write_zip(path: Path, entries: dict[str, bytes]) -> None:
             mode = (
                 0o755
                 if name in executable
-                or name == "control.sh"
+                or name in {"control.sh", "tailscale.sh"}
                 or name.startswith("scripts/")
                 or name.startswith("files/tailscale")
                 else 0o644

@@ -16,8 +16,8 @@ class TestMetadata:
         props = dict(line.split('=', 1) for line in (ROOT / 'module.prop').read_text().splitlines() if '=' in line)
         assert props['id'] == 'kernelsu-tailscaled'
         assert props['name'] == 'KernelSU-Tailscaled'
-        assert props['version'] == '2.0.7-beta.3'
-        assert int(props['versionCode']) == 20000027
+        assert props['version'] == '2.0.7-beta.4'
+        assert int(props['versionCode']) == 20000028
         assert '/KernelSU-Tailscaled/' in props['updateJson']
         assert props['updateJson'].rsplit('/', 1)[-1] != 'update.json'
 

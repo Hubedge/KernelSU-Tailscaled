@@ -29,6 +29,7 @@ set_perm_recursive "$MODPATH/scripts" 0 0 0755 0755
 set_perm_recursive "$MODPATH/tailscale/scripts" 0 0 0755 0755
 set_perm_recursive "$MODPATH/tailscale/config" 0 0 0755 0644
 set_perm "$MODPATH/control.sh" 0 0 0755
+set_perm "$MODPATH/tailscale.sh" 0 0 0755
 set_perm "$MODPATH/service.sh" 0 0 0755
 set_perm "$MODPATH/action.sh" 0 0 0755
 set_perm "$MODPATH/uninstall.sh" 0 0 0755

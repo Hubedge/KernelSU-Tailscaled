@@ -38,7 +38,7 @@ kst_install_complete() (
   trap 'exit 1' HUP INT TERM
 
   # Prepare the entire manager view before stopping or selecting any runtime.
-  for name in control.sh action.sh service.sh uninstall.sh module.prop; do
+  for name in control.sh tailscale.sh action.sh service.sh uninstall.sh module.prop; do
     [ ! -d "$MODDIR/$name" ] && [ ! -L "$MODDIR/$name" ] || exit 1
     cp "$BUNDLE_DIR/$name" "$prepared/$name" || exit 1
     chmod 0755 "$prepared/$name" || exit 1
@@ -77,7 +77,7 @@ kst_install_complete() (
     set_lifecycle migration-required || exit 1
   fi
 
-  for name in control.sh action.sh service.sh uninstall.sh module.prop; do
+  for name in control.sh tailscale.sh action.sh service.sh uninstall.sh module.prop; do
     mv -f "$prepared/$name" "$MODDIR/$name" || exit 1
   done
   if [ -e "$MODDIR/webroot" ]; then

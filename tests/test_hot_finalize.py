@@ -24,7 +24,7 @@ class TestHotFinalize:
             path.mkdir(parents=True, exist_ok=True)
         for directory in (self.mod, self.current, self.staged):
             (directory / "module.prop").write_text("id=kernelsu-tailscaled\nversion=2.0.4\nversionCode=20000010\ndescription=test\n")
-            for name in ("control.sh", "action.sh", "service.sh", "uninstall.sh"):
+            for name in ("control.sh", "tailscale.sh", "action.sh", "service.sh", "uninstall.sh"):
                 (directory / name).write_text(name)
             (directory / "webroot/index.html").write_text("web")
         cli = self.current / "bin/tailscale"
@@ -66,6 +66,12 @@ class TestHotFinalize:
 
     def test_unhealthy_runtime_preserves_pending_update(self):
         (self.state / "run/lifecycle").write_text("failed\n")
+        assert self.run_finalize().returncode == 0
+        assert (self.mod / "update").exists()
+        assert self.staged.exists()
+
+    def test_mismatched_cli_launcher_preserves_pending_update(self):
+        (self.mod / "tailscale.sh").write_text("stale launcher")
         assert self.run_finalize().returncode == 0
         assert (self.mod / "update").exists()
         assert self.staged.exists()

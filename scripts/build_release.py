@@ -14,6 +14,7 @@ ROOT_FILES = (
     "module.prop",
     "module.json",
     "control.sh",
+    "tailscale.sh",
     "customize.sh",
     "service.sh",
     "action.sh",
@@ -68,7 +69,7 @@ def normalized_bytes(path: Path, name: str) -> bytes:
 
 def executable(name: str) -> bool:
     return (
-        name in {"customize.sh", "service.sh", "action.sh", "uninstall.sh", "control.sh"}
+        name in {"customize.sh", "service.sh", "action.sh", "uninstall.sh", "control.sh", "tailscale.sh"}
         or name.startswith("scripts/") and name.endswith(".sh")
         or name == "META-INF/com/google/android/update-binary"
         or name.startswith("tailscale/scripts/")

@@ -17,7 +17,7 @@ code=$(prop "$BUNDLE_DIR" versionCode)
 [ -n "$code" ] && [ "$code" = "$(prop "$KST_STAGED_DIR" versionCode)" ] && \
   [ "$code" = "$(prop "$MODDIR" versionCode)" ] || exit 0
 
-for name in control.sh action.sh service.sh uninstall.sh; do
+for name in control.sh tailscale.sh action.sh service.sh uninstall.sh; do
   [ -f "$MODDIR/$name" ] && cmp -s "$BUNDLE_DIR/$name" "$MODDIR/$name" || exit 0
 done
 manager_view_valid=1

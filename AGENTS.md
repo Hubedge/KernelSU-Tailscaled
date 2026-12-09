@@ -26,6 +26,11 @@ boundaries.
   frontend changes; CI checks that it matches the source build.
 - Binary versions and upstream hashes are pinned in `files/binaries.json`;
   installed payload hashes are recorded in `files/manifest.sha256`.
+- Before building a changed module for flashing, bump both `version` and
+  `versionCode` in `module.prop`, using a strictly larger `versionCode` so the
+  manager accepts the upgrade. Update the release identity test and changelog.
+- Put builds delivered to the user in the project's `dist/` directory and link
+  those files. Temporary directories are fine for internal verification builds.
 - Build and verification commands are maintained in
   [`docs/development.md`](docs/development.md). Read it when changing runtime,
   frontend, binary pins, packaging, or release workflows.

@@ -13,7 +13,7 @@ from tests import test_release_builder
 from tests.runtime import busybox_for_runtime
 
 ROOT = Path(__file__).resolve().parents[1]
-HOOKS = ("control.sh", "action.sh", "service.sh", "uninstall.sh", "module.prop")
+HOOKS = ("control.sh", "tailscale.sh", "action.sh", "service.sh", "uninstall.sh", "module.prop")
 SERVICE = r'''#!/bin/sh
 . "$BUNDLE_DIR/tailscale/scripts/common.sh"
 fixture_command() {
@@ -46,7 +46,7 @@ class TestCompleteInstall:
         self.base = tmp_path
         self.source = self.base / "source"
         test_release_builder.make_source(self.source)
-        for name in ("control.sh", "customize.sh", "service.sh", "action.sh", "uninstall.sh", "module.prop"):
+        for name in (*HOOKS, "customize.sh"):
             shutil.copyfile(ROOT / name, self.source / name)
         for name in ("scripts", "tailscale", "webroot"):
             shutil.copytree(ROOT / name, self.source / name, dirs_exist_ok=True)
@@ -146,6 +146,10 @@ touch "$KST_ACTIVE_DIR/update"
                                 capture_output=True, text=True, timeout=10)
         assert status.returncode == 0, status.stdout + status.stderr
         assert json.loads(status.stdout)["schemaVersion"] == 2
+        cli = subprocess.run(["sh", str(active / "tailscale.sh"), "version"], env=env,
+                             capture_output=True, text=True, timeout=10)
+        assert cli.returncode == 0, cli.stderr
+        assert cli.stdout == "1.102.3\n"
         action = subprocess.run(["sh", str(active / "action.sh")], env=env,
                                 capture_output=True, text=True, timeout=10)
         assert action.returncode == 0, action.stdout + action.stderr

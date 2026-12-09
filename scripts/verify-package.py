@@ -15,6 +15,7 @@ REQUIRED_ENTRIES = {
     "module.prop",
     "module.json",
     "control.sh",
+    "tailscale.sh",
     "scripts/bundle-lib.sh",
     "scripts/runtime-control.sh",
     "scripts/install-runtime.sh",
@@ -87,7 +88,7 @@ def unix_mode(info: zipfile.ZipInfo) -> int:
 
 def is_executable_path(name: str) -> bool:
     return (
-        name in {"customize.sh", "service.sh", "action.sh", "uninstall.sh", "control.sh"}
+        name in {"customize.sh", "service.sh", "action.sh", "uninstall.sh", "control.sh", "tailscale.sh"}
         or name.startswith("scripts/") and name.endswith(".sh")
         or name == "META-INF/com/google/android/update-binary"
         or name.startswith("tailscale/scripts/")

@@ -63,6 +63,39 @@ Supported actions include `start`, `stop`, `restart`, `enable`, `disable`,
 `diagnostics`, `migration-status`, `migrate-legacy`, and `apply-staged`.
 Diagnostics may contain device or network names.
 
+## Tailscale commands
+
+From a root shell, invoke the module's private launcher:
+
+```sh
+su
+/data/adb/modules/kernelsu-tailscaled/tailscale.sh status
+/data/adb/modules/kernelsu-tailscaled/tailscale.sh up
+/data/adb/modules/kernelsu-tailscaled/tailscale.sh ping my-server
+```
+
+The launcher selects the active module's engine, including separately applied
+engine updates, and supplies the module socket. It preserves interactive input,
+output, and exit codes, with no command timeout. Version leases protect files
+used by a running command during updates and cleanup.
+
+CLI calls do not start or enable the module. `version` and `help` work with the
+module stopped; commands requiring the daemon report upstream connection errors
+when it is unavailable. Use `control.sh start` or `control.sh restart` explicitly
+when needed. Socket overrides (`--socket` or `-socket`) are rejected.
+
+For a shorter command, define this function in your root shell or its startup
+configuration:
+
+```sh
+tailscale() {
+  /data/adb/modules/kernelsu-tailscaled/tailscale.sh "$@"
+}
+```
+
+The module does not edit shell configuration, install a global command, or add
+a system mount. It retains `skip_mount` and does not configure SUSFS.
+
 ## Legacy migration
 
 Migration applies only to retained data from the retired `magisk-tailscaled`

@@ -71,6 +71,7 @@ def make_source(root: Path) -> None:
         "module.json": b'{"metamodule":false,"sourceUrl":"https://github.com/WayneShao/KernelSU-Tailscaled"}\n',
         "update-kernelsu.json": b"{}\n",
         "control.sh": b"#!/system/bin/sh\nexit 0\n",
+        "tailscale.sh": b"#!/system/bin/sh\nexit 0\n",
         "scripts/bundle-lib.sh": b"#!/system/bin/sh\nexit 0\n",
         "scripts/runtime-control.sh": b"#!/system/bin/sh\nexit 0\n",
         "scripts/install-runtime.sh": b"#!/system/bin/sh\nexit 0\n",
@@ -184,6 +185,7 @@ class TestReleaseBuilder:
                         == manifest["bin/tailscale"]
                     )
                     assert "control.sh" in manifest
+                    assert "tailscale.sh" in manifest
                     assert "scripts/activate-runtime.sh" in manifest
                     assert "bundle.sha256" not in manifest
                     assert (
@@ -197,6 +199,9 @@ class TestReleaseBuilder:
                     >> 16
                 ) & 0o777
                 assert update_binary_mode == 0o755
+                assert (archive.getinfo("tailscale.sh").external_attr >> 16) & 0o777 == 0o755
+                assert "skip_mount" in names
+                assert not any(path.startswith("system/") for path in names)
                 if arch != "all":
                     other = "arm64" if arch == "arm" else "arm"
                     assert f"files/tailscale-{other}" not in names
