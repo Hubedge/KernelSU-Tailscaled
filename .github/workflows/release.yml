@@ -101,24 +101,24 @@ jobs:
       - name: Upload verified universal package
         uses: actions/upload-artifact@v7
         with:
-          name: Tailscale-KSU-universal
           path: dist/Tailscale-KSU-v*.zip
+          archive: false
           if-no-files-found: error
           retention-days: 14
 
       - name: Upload verified ARM package
         uses: actions/upload-artifact@v7
         with:
-          name: Tailscale-KSU-arm
           path: dist/Tailscale-KSU-arm-v*.zip
+          archive: false
           if-no-files-found: error
           retention-days: 14
 
       - name: Upload verified ARM64 package
         uses: actions/upload-artifact@v7
         with:
-          name: Tailscale-KSU-arm64
           path: dist/Tailscale-KSU-arm64-v*.zip
+          archive: false
           if-no-files-found: error
           retention-days: 14
 
