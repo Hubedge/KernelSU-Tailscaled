@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.package import source_entries
+
 ROOT = Path(__file__).resolve().parents[1]
 VERIFIER = ROOT / "scripts" / "verify-package.py"
 
@@ -39,6 +41,7 @@ def with_bundles(entries: dict[str, bytes]) -> dict[str, bytes]:
         installed["engine-version"] = result["files/VERSION.txt"]
         for binary in ("tailscale", "tailscaled"):
             installed[f"bin/{binary}"] = result[f"files/{binary}-{arch}"]
+        installed["bin/hev-socks5-tunnel"] = result[f"files/hev-socks5-tunnel-linux-{arch}"]
         result[f"files/bundle-{arch}.sha256"] = "".join(
             f"{hashlib.sha256(installed[name]).hexdigest()}  {name}\n"
             for name in sorted(installed)
@@ -47,50 +50,13 @@ def with_bundles(entries: dict[str, bytes]) -> dict[str, bytes]:
 
 
 def good_entries() -> dict[str, bytes]:
-    return with_bundles(
-        {
-            "LICENSE": b"test license\n",
-            "NOTICE": b"test notice\n",
-            "THIRD_PARTY_LICENSES.txt": b"test third-party licenses\n",
-            "module.prop": (
-                b"id=tailscale-ksu\n"
-                b"name=Tailscale for KSU\n"
-                b"version=1.102.3.1\n"
-                b"versionCode=011020301\n"
-                b"author=test\n"
-                b"description=test fixture\n"
-            ),
-            "control.sh": b"#!/system/bin/sh\nexit 0\n",
-            "tailscale.sh": b"#!/system/bin/sh\nexit 0\n",
-            "scripts/bundle-lib.sh": b"#!/system/bin/sh\nexit 0\n",
-            "scripts/runtime-control.sh": b"#!/system/bin/sh\nexit 0\n",
-            "scripts/install-runtime.sh": b"#!/system/bin/sh\nexit 0\n",
-            "scripts/activate-runtime.sh": b"#!/system/bin/sh\nexit 0\n",
-            "scripts/migrate-legacy.sh": b"#!/system/bin/sh\nexit 0\n",
-            "scripts/status-summary.sh": b"#!/system/bin/sh\nexit 0\n",
-            "scripts/hot-finalize.sh": b"#!/system/bin/sh\nexit 0\n",
-            "customize.sh": b"#!/system/bin/sh\nexit 0\n",
-            "META-INF/com/google/android/update-binary": b"#!/system/bin/sh\nexit 0\n",
-            "META-INF/com/google/android/updater-script": b"#MAGISK\n",
-            "service.sh": b"#!/system/bin/sh\nexit 0\n",
-            "uninstall.sh": b"#!/system/bin/sh\nexit 0\n",
-            "webroot/index.html": b"<!doctype html><title>Tailscale</title>\n",
-            "webroot/licenses/Apache-2.0.txt": b"Apache License 2.0 fixture\n",
-            "webroot/licenses/Lucide.txt": b"Lucide license fixture\n",
-            "tailscale/config/module.conf": b"MODE=native\n",
-            "tailscale/scripts/tailscale-service": b"#!/system/bin/sh\nexit 0\n",
-            "files/tailscale-arm": b"arm-cli",
-            "files/tailscaled-arm": b"arm-daemon",
-            "files/tailscale-arm64": b"arm64-cli",
-            "files/tailscaled-arm64": b"arm64-daemon",
-            "files/VERSION.txt": b"v1.102.3\n",
-        }
-    )
+    return with_bundles(source_entries())
 
 
 def write_zip(path: Path, entries: dict[str, bytes]) -> None:
     executable = {
         "customize.sh",
+        "action.sh",
         "META-INF/com/google/android/update-binary",
         "service.sh",
         "uninstall.sh",
@@ -105,7 +71,9 @@ def write_zip(path: Path, entries: dict[str, bytes]) -> None:
                 if name in executable
                 or name in {"control.sh", "tailscale.sh"}
                 or name.startswith("scripts/")
+                or name.startswith("tailscale/scripts/")
                 or name.startswith("files/tailscale")
+                or name.startswith("files/hev-socks5-tunnel-")
                 else 0o644
             )
             info.external_attr = (0o100000 | mode) << 16
@@ -117,6 +85,7 @@ def entries_for_arch(arch: str) -> dict[str, bytes]:
     other = "arm64" if arch == "arm" else "arm"
     entries.pop(f"files/tailscale-{other}")
     entries.pop(f"files/tailscaled-{other}")
+    entries.pop(f"files/hev-socks5-tunnel-linux-{other}")
     entries.pop("files/manifest.sha256")
     return with_bundles(entries)
 

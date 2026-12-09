@@ -17,6 +17,10 @@ describe("commandFor", () => {
     "migration-status",
     "migrate-legacy",
     "apply-staged",
+    "engine-status",
+    "engine-check",
+    "engine-prepare",
+    "engine-apply",
   ] as const)("maps the fixed %s action", (action) => {
     expect(commandFor(action)).toMatch(new RegExp(`^/data/adb/ksu/bin/busybox timeout -s KILL \\d+ sh /data/adb/modules/tailscale-ksu/control.sh ${action}$`));
   });

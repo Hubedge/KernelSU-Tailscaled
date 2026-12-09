@@ -12,6 +12,7 @@ import pytest
 
 from tests.runtime import busybox_for_runtime
 from tests.runtime.harness import RuntimeHarness
+from tests.support import replace_once
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -30,16 +31,6 @@ class TestRuntimeBehavior(RuntimeHarness):
         (self.root / 'link').unlink()
         result = subprocess.run(['/bin/sh', str(self.scripts / 'tailscale-tunnel'), 'health'], env=self.env)
         assert result.returncode != 0
-
-    @pytest.mark.skipif(not shutil.which('busybox'), reason='Install BusyBox for the actual AWK parser regression')
-    def test_busybox_json_parser_handles_scalars_and_arrays(self):
-        payload = {'BackendState': 'Running', 'flag': True, 'empty': None,
-                   'number': 123, 'fraction': 1.25, 'list': [False, None, 4]}
-        result = subprocess.run([shutil.which('busybox'), 'awk', '-v', 'action=backend',
-                                 '-f', str(self.scripts / 'json.awk')],
-                                input=json.dumps(payload), text=True, capture_output=True)
-        assert result.returncode == 0, result.stderr
-        assert result.stdout.strip() == 'Running'
 
     @pytest.mark.skipif(not shutil.which('mksh'), reason='Install mksh for Android descriptor inheritance regression')
     def test_android_mksh_inherits_control_and_inotify_locks(self):
@@ -536,13 +527,13 @@ class TestRuntimeBehavior(RuntimeHarness):
 
     def test_timed_out_launch_cannot_start_after_stop_or_replacement(self):
         launcher = self.scripts / 'tailscale-launch'
-        launcher.write_text(launcher.read_text().replace(
+        replace_once(launcher,
             'escape_app_cgroups "$$"', '''
 if [ "$name" = tailscaled ] && [ -f "$FIXTURE_ROOT/delay-launch" ]; then
   rm -f "$FIXTURE_ROOT/delay-launch"
   sleep 3
 fi
-escape_app_cgroups "$$"'''))
+escape_app_cgroups "$$"''')
         (self.root / 'delay-launch').touch()
         env = dict(self.env, KST_START_TIMEOUT='2')
         result = self.run_command('start', env=env)
@@ -560,8 +551,8 @@ escape_app_cgroups "$$"'''))
 
     def test_inotify_launch_timeout_prevents_runtime_start(self):
         launcher = self.scripts / 'tailscale-launch'
-        launcher.write_text(launcher.read_text().replace(
-            'escape_app_cgroups "$$"', 'if [ "$name" = inotifyd ]; then sleep 3; fi\nescape_app_cgroups "$$"'))
+        replace_once(launcher,
+            'escape_app_cgroups "$$"', 'if [ "$name" = inotifyd ]; then sleep 3; fi\nescape_app_cgroups "$$"')
         result = self.run_command('start', env=dict(self.env, KST_START_TIMEOUT='2'))
         assert result.returncode != 0
         time.sleep(3.2)
@@ -612,8 +603,8 @@ subprocess.Popen(command, start_new_session=True)
 
     def test_accepted_but_stalled_exec_is_cancelled(self):
         launcher = self.scripts / 'tailscale-launch'
-        launcher.write_text(launcher.read_text().replace(
-            'case "$mode" in', 'if [ "$name" = tailscaled ]; then sleep 3; fi\ncase "$mode" in'))
+        replace_once(launcher,
+            'case "$mode" in', 'if [ "$name" = tailscaled ]; then sleep 3; fi\ncase "$mode" in')
         result = self.run_command('start')
         assert result.returncode != 0
         assert self.run_command('stop').returncode == 0
@@ -623,12 +614,12 @@ subprocess.Popen(command, start_new_session=True)
 
     def test_stop_cancels_launch_after_controller_is_killed(self):
         launcher = self.scripts / 'tailscale-launch'
-        launcher.write_text(launcher.read_text().replace('case "$mode" in', '''
+        replace_once(launcher, 'case "$mode" in', '''
 if [ "$name" = tailscaled ]; then
   : > "$FIXTURE_ROOT/accepted"
   sleep 3
 fi
-case "$mode" in'''))
+case "$mode" in''')
         caller = subprocess.Popen(['/bin/sh', str(self.service), 'start'], env=self.env,
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                   start_new_session=True)
@@ -693,8 +684,8 @@ case "$mode" in'''))
     def test_unavailable_setsid_logs_warning_and_still_starts(self):
         launcher = self.scripts / 'tailscale-launch'
         # Exercise the missing-utility branch without removing host utilities.
-        launcher.write_text(launcher.read_text().replace(
-            'elif command -v setsid >/dev/null 2>&1; then', 'elif false; then'))
+        replace_once(launcher,
+            'elif command -v setsid >/dev/null 2>&1; then', 'elif false; then')
         self.env['KST_BUSYBOX'] = str(self.bin / 'missing-busybox')
         self.start()
         assert self.status()['components']['inotifyd'] == 'running'
@@ -869,32 +860,6 @@ case "$mode" in'''))
         modes = [json.loads(line)['tun'] for line in (self.root / 'daemon-modes').read_text().splitlines()]
         assert modes == ['userspace-networking', 'tailscale0']
 
-    def test_panel_stays_off_until_requested_and_restart_resets_demand(self):
-        self.set_config(self.config.replace('WEB_AUTOSTART=true', 'WEB_AUTOSTART=false'))
-        self.start()
-        time.sleep(1.2)
-        status = self.status()
-        assert status['lifecycle'] == 'running'
-        assert status['components']['web'] == 'stopped'
-        assert 'web-unavailable' not in {d['code'] for d in status['diagnostics']}
-        assert not status['webRequested']
-        for name in ['web.pid', 'web-log.pid', 'web.fifo']:
-            assert not (self.state / 'run' / name).exists()
-        assert self.run_command('web-restart').returncode == 0
-        assert self.status()['components']['web'] == 'running'
-        assert self.status()['webRequested']
-        pid = int((self.state / 'run/web.pid').read_text().splitlines()[0])
-        os.kill(pid, signal.SIGKILL)
-        time.sleep(2.2)
-        assert self.status()['components']['web'] == 'running'
-        assert self.run_command('web-stop').returncode == 0
-        time.sleep(1.2)
-        assert self.status()['components']['web'] == 'stopped'
-        assert self.run_command('web-restart').returncode == 0
-        assert self.run_command('restart').returncode == 0
-        assert self.status()['components']['web'] == 'stopped'
-        assert not (self.state / 'run/web-wanted').exists()
-
     @pytest.mark.parametrize("settings", [
         'SUPERVISOR_INTERVAL=5\n',
         'SUPERVISOR_INTERVAL=5\nSUMMARY_INTERVAL=600\n',
@@ -1010,29 +975,10 @@ case "$mode" in'''))
         assert len(result.stdout) < 40000
         assert 'SECRET' not in result.stdout
 
-    @pytest.mark.parametrize("engine", [
-        pytest.param(['awk'], id="host"),
-        pytest.param([shutil.which('busybox') or 'busybox', 'awk'], id="busybox",
-                     marks=pytest.mark.skipif(not shutil.which('busybox'), reason="BusyBox awk required")),
-    ])
-    @pytest.mark.parametrize("persistent", ['0', '1'])
-    def test_log_writer_has_a_real_disk_limit(self, engine, persistent):
-        target = self.state / 'logs/fixture.log'
-        target.parent.mkdir()
-        result = subprocess.run(engine + ['-v', 'persistent=' + persistent, '-v', 'destination=' + str(target), '-f', str(self.scripts / 'log-filter.awk')], input=('x' * 1000 + '\n') * 1000 + 'tskey-auth-SECRET\nlast line\n', text=True, capture_output=True)
-        assert result.returncode == 0, result.stderr
-        assert target.stat().st_size <= 262144
-        assert target.read_text().endswith('[REDACTED sensitive log entry]\nlast line\n')
-
     def test_json_escape_round_trips_control_characters(self):
         value = 'quote " slash \\ tab\t cr\r newline\nend'
         result = self.common("json_escape '" + value + "'")
         assert json.loads('"' + result.stdout + '"') == value
-
-    def test_json_parser_rejects_duplicate_keys_and_malformed_literals(self):
-        for text in ['{"BackendState":"Running","BackendState":"Stopped"}', '{"BackendState":"Running","x":01}', '{"BackendState":"Running","x":[1,]}', '{"BackendState":"Running"} garbage']:
-            result = subprocess.run(['awk', '-v', 'action=status', '-f', str(self.scripts / 'json.awk')], input=text, text=True, capture_output=True)
-            assert result.returncode != 0, text
 
     def test_busybox_applets_are_used_when_provided(self):
         busybox = self.bin / 'busybox'

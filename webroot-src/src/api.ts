@@ -1,29 +1,6 @@
 import { exec } from "kernelsu";
 
-export type ModuleAction =
-  | "status-json"
-  | "enable"
-  | "disable"
-  | "restart"
-  | "logs"
-  | "web-restart"
-  | "diagnostics"
-  | "migration-status"
-  | "migrate-legacy"
-  | "engine-status"
-  | "engine-check"
-  | "engine-prepare"
-  | "engine-apply"
-  | "apply-staged";
-
-export interface CommandResult {
-  stdout: string;
-  stderr: string;
-  exitCode: number;
-}
-
-const SERVICE = "/data/adb/modules/tailscale-ksu/control.sh";
-const ACTIONS: ReadonlySet<string> = new Set([
+const MODULE_ACTIONS = [
   "status-json",
   "enable",
   "disable",
@@ -34,8 +11,22 @@ const ACTIONS: ReadonlySet<string> = new Set([
   "migration-status",
   "migrate-legacy",
   "apply-staged",
-  "engine-status", "engine-check", "engine-prepare", "engine-apply",
-]);
+  "engine-status",
+  "engine-check",
+  "engine-prepare",
+  "engine-apply",
+] as const;
+
+export type ModuleAction = typeof MODULE_ACTIONS[number];
+
+export interface CommandResult {
+  stdout: string;
+  stderr: string;
+  exitCode: number;
+}
+
+const SERVICE = "/data/adb/modules/tailscale-ksu/control.sh";
+const ACTIONS: ReadonlySet<string> = new Set(MODULE_ACTIONS);
 
 function deadlineFor(action: ModuleAction, remainingMs?: number): number {
   if (!ACTIONS.has(action)) {

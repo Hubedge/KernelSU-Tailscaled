@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from scripts import binary_dependencies as dependencies
-from tests import test_release_builder
+from tests.support.package import make_source, prepare_dependencies
 
 
 class TestBinaryDependencies:
@@ -15,8 +15,8 @@ class TestBinaryDependencies:
     def setup_dependencies(self, tmp_path):
         self.source = tmp_path / "source"
         self.cache = tmp_path / "cache"
-        test_release_builder.make_source(self.source)
-        self.downloads = test_release_builder.prepare_dependencies(self.source, cache=False)
+        make_source(self.source)
+        self.downloads = prepare_dependencies(self.source, cache=False)
 
     def download(self, url, **kwargs):
         return io.BytesIO(self.downloads[url])

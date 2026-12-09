@@ -11,6 +11,52 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 
+@pytest.mark.skipif(os.name != "posix", reason="POSIX shell required")
+@pytest.mark.parametrize("shell", ["sh", "dash", "mksh", "busybox"])
+@pytest.mark.parametrize(("candidate", "base", "accepted"), [
+    ("1.104.2", "1.104.2", True),
+    ("v1.104.2", "1.104.2", True),
+    ("1.104.10", "v1.104.2", True),
+    ("1.105.0", "1.104.99", True),
+    ("2.0.0", "1.99999.99999", True),
+    ("01.00002.00003", "1.2.3", True),
+    ("1.104.1", "1.104.2", False),
+    ("1.103.99", "1.104.2", False),
+    ("0.99999.99999", "1.0.0", False),
+    ("", "1.104.2", False),
+    ("1.104", "1.104.2", False),
+    ("1.104.2-beta", "1.104.2", False),
+    ("1.104.2.0", "1.104.2", False),
+    ("1.100000.0", "1.104.2", False),
+    ("1.104.2\ninvalid", "1.104.2", False),
+    ("1.104.2", "invalid\n1.104.2", False),
+    ("1.104.2", "1.100000.0", False),
+])
+def test_engine_version_order_in_supported_shells(shell, candidate, base, accepted):
+    executable = shutil.which(shell)
+    if not executable:
+        pytest.skip("Requested shell unavailable")
+    command = [executable, "ash"] if shell == "busybox" else [executable]
+    result = subprocess.run(
+        command + ["-c", '. "$1"; engine_at_least "$2" "$3"', "version-check",
+                   str(ROOT / "tailscale/scripts/engine-lib.sh"), candidate, base],
+        text=True, capture_output=True, timeout=5,
+    )
+    assert (result.returncode == 0) == accepted, result.stderr
+
+
+@pytest.mark.skipif(os.name != "posix" or not shutil.which("busybox"), reason="BusyBox required")
+def test_engine_version_order_uses_busybox_without_path_awk(tmp_path):
+    (tmp_path / "grep").symlink_to(shutil.which("grep"))
+    env = dict(os.environ, PATH=str(tmp_path), KST_BUSYBOX=shutil.which("busybox"))
+    result = subprocess.run(
+        [shutil.which("sh"), "-c", '. "$1"; engine_at_least 1.104.10 v1.104.2',
+         "version-check", str(ROOT / "tailscale/scripts/engine-lib.sh")],
+        env=env, text=True, capture_output=True, timeout=5,
+    )
+    assert result.returncode == 0, result.stderr
+
+
 @pytest.mark.skipif(os.name != 'posix', reason='POSIX shell required')
 class TestEngineUpdate:
     @pytest.fixture(autouse=True)

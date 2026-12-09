@@ -22,9 +22,7 @@ tunnel_start() {
   deadline=$(($(date +%s) + KST_START_TIMEOUT))
   while [ "$(date +%s)" -lt "$deadline" ]; do
     if tunnel_health; then
-      # Add only our explicit userspace route; never replace an existing route.
-      if bounded 1 ip route add 100.64.0.0/10 dev "$TUN_NAME" metric 5 >/dev/null 2>&1; then
-        printf '%s\n' "$TUN_NAME" > "$RUN_DIR/userspace-route"
+      if add_userspace_route; then
         commit_process tunnel || return 1
         return 0
       fi
@@ -37,16 +35,8 @@ tunnel_start() {
   return 1
 }
 tunnel_stop() {
-  local owned_tun
   stop_process_parent tunnel || return 1
-  # Recorded creation, not current config, establishes route cleanup ownership.
-  if [ -r "$RUN_DIR/userspace-route" ]; then
-    owned_tun=$(sed -n '1p' "$RUN_DIR/userspace-route")
-    case "$owned_tun" in '' | *[!a-zA-Z0-9_.-]*) ;; *)
-      bounded 1 ip route del 100.64.0.0/10 dev "$owned_tun" metric 5 >/dev/null 2>&1 || true ;;
-    esac
-    rm -f "$RUN_DIR/userspace-route"
-  fi
+  remove_userspace_route
   stop_owned "$TUNNEL_PID" "$TUNNEL_BIN" || return 1
   stop_logger tunnel || return 1
   rm -f "$RUN_DIR/hev-socks5-tunnel.yaml"

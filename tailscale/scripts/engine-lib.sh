@@ -2,13 +2,19 @@
 # shellcheck disable=SC3043
 
 engine_valid_version() {
+  case "$1" in '' | *[!0-9.]*) return 1 ;; esac
   printf '%s\n' "$1" | grep -Eq '^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}$'
 }
 
 engine_at_least() {
   local candidate="${1#v}" base="${2#v}"
   engine_valid_version "$candidate" && engine_valid_version "$base" || return 1
-  awk -v candidate="$candidate" -v base="$base" 'BEGIN {
+  # Engine selection runs before common.sh defines its AWK wrapper.
+  set -- awk
+  if [ -x "${KST_BUSYBOX:-/data/adb/ksu/bin/busybox}" ]; then
+    set -- "${KST_BUSYBOX:-/data/adb/ksu/bin/busybox}" awk
+  fi
+  "$@" -v candidate="$candidate" -v base="$base" 'BEGIN {
     split(candidate,a,"."); split(base,b,".")
     for(i=1;i<=3;i++) { if(a[i]+0>b[i]+0) exit 0; if(a[i]+0<b[i]+0) exit 1 }
     exit 0

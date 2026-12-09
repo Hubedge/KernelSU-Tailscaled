@@ -23,7 +23,7 @@ runtime_stop() {
 }
 
 migration_required() {
-  [ -f "$TS_DIR/migration-required" ] || [ -e "$TS_DIR/migration.pending" ] || {
+  [ -e "$TS_DIR/migration.pending" ] || {
     [ ! -e "$STATE_FILE" ] && {
       [ -e "${KST_LEGACY_DIR:-/data/adb/tailscale}/tailscaled.state" ] || [ -e "${KST_LEGACY_DIR:-/data/adb/tailscale}/tmp/tailscaled.state" ]
     }

@@ -9,6 +9,9 @@ from pathlib import Path
 
 import pytest
 
+from tests.support import replace_once
+from tests.support.package import build, make_source
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -239,19 +242,32 @@ esac
         self.run_control("boot", ok=False)
         assert before == self.active()
 
-    def test_engine_downgrade_rejected_before_stop(self):
+    @pytest.mark.parametrize("engine", [
+        "1.100.0", "1.102.2", "invalid", "1.102", "1.100000.0", "1.102.3\ninvalid",
+    ])
+    def test_engine_downgrade_or_invalid_version_rejected_before_stop(self, engine):
         self.run_control("boot")
         before = self.trace.read_text()
-        self.make_bundle(self.staged, 20000002, engine="1.100.0")
-        self.run_control("apply-staged", ok=False)
+        active = self.active()
+        self.make_bundle(self.staged, 20000002, engine=engine)
+        result = self.run_control("apply-staged", ok=False)
+        assert "engine-downgrade-or-invalid-version" in result.stderr
         assert before == self.trace.read_text()
+        assert active == self.active()
+
+    @pytest.mark.parametrize("engine", ["v1.102.3", "1.102.10", "1.103.0", "2.0.0"])
+    def test_engine_version_upgrade_selects_candidate(self, engine):
+        self.run_control("boot")
+        self.make_bundle(self.staged, 20000002, engine=engine)
+        self.run_control("apply-staged")
+        assert (self.active() / "engine-version").read_text() == engine + "\n"
 
     def test_hot_runtime_uses_selected_controller_not_manager_controller(self):
         self.run_control("boot")
         self.make_bundle(self.staged, 20000002)
         implementation = self.staged / "scripts/runtime-control.sh"
-        implementation.write_text(implementation.read_text().replace(
-            'kst_dispatch() {', 'kst_dispatch() {\n  printf "selected-controller\\n" >> "$TRACE"'))
+        replace_once(implementation, 'kst_dispatch() {',
+                     'kst_dispatch() {\n  printf "selected-controller\\n" >> "$TRACE"')
         self.manifest(self.staged)
         self.run_control("apply-staged")
         self.run_control("status-json")
@@ -383,7 +399,6 @@ esac
         assert not (self.state / "tailscaled.state").exists()
 
     def test_real_zip_failed_activation_preserves_running_generation_and_view(self):
-        from tests.test_release_builder import build, make_source
         self.run_control("boot")
         active_before = self.active()
         view_before = (self.module / "control.sh").read_bytes()

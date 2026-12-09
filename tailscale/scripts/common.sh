@@ -578,6 +578,37 @@ cli_json() (
 
 socket_ready() { [ -S "$SOCKET_FILE" ] && cli_json backend status --json >/dev/null 2>&1; }
 
+verify_android_netfilter() {
+  local expected=0 prefs current
+  [ "$NETFILTER_MODE" != on ] || expected=2
+  prefs=$(cli_json prefs debug prefs) || return 1
+  current=$(printf '%s' "$prefs" | json_read netfilter-mode) || return 1
+  [ "$current" = "$expected" ]
+}
+
+apply_android_netfilter() {
+  bounded "$KST_CLI_TIMEOUT" "$TAILSCALE_BIN" --socket="$SOCKET_FILE" set --netfilter-mode="$NETFILTER_MODE" >/dev/null 2>&1 &&
+    verify_android_netfilter
+}
+
+add_userspace_route() {
+  # Add only our explicit userspace route; never replace an existing route.
+  bounded 1 ip route add 100.64.0.0/10 dev "$TUN_NAME" metric 5 >/dev/null 2>&1 || return 1
+  printf '%s\n' "$TUN_NAME" > "$RUN_DIR/userspace-route"
+}
+
+remove_userspace_route() {
+  local owned_tun
+  # Recorded creation, not current config, establishes route cleanup ownership.
+  if [ -r "$RUN_DIR/userspace-route" ]; then
+    owned_tun=$(cat "$RUN_DIR/userspace-route")
+    case "$owned_tun" in '' | *[!a-zA-Z0-9_.-]*) ;; *)
+      bounded 1 ip route del 100.64.0.0/10 dev "$owned_tun" metric 5 >/dev/null 2>&1 || true ;;
+    esac
+    rm -f "$RUN_DIR/userspace-route"
+  fi
+}
+
 tcp_ready() {
   local host="${1%:*}" port="${1##*:}"
   if [ -x "$KST_BUSYBOX" ]; then

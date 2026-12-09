@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from tests import test_release_builder
 from tests.runtime import busybox_for_runtime
+from tests.support.package import build, make_source
 
 ROOT = Path(__file__).resolve().parents[1]
 HOOKS = ("control.sh", "tailscale.sh", "action.sh", "service.sh", "uninstall.sh", "module.prop")
@@ -45,7 +45,7 @@ class TestCompleteInstall:
     def setup_install(self, tmp_path):
         self.base = tmp_path
         self.source = self.base / "source"
-        test_release_builder.make_source(self.source)
+        make_source(self.source)
         for name in (*HOOKS, "customize.sh"):
             shutil.copyfile(ROOT / name, self.source / name)
         for name in ("scripts", "tailscale", "webroot"):
@@ -59,7 +59,7 @@ class TestCompleteInstall:
 
     def build(self, name):
         output = self.base / name
-        built = test_release_builder.build(self.source, output)
+        built = build(self.source, output)
         assert built.returncode == 0, built.stdout + built.stderr
         return next(output.glob("Tailscale-KSU-v*.zip"))
 

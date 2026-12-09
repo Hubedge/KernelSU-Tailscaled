@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from tests.runtime.harness import ROOT
+from tests.support import replace_once
 
 
 @pytest.mark.skipif(os.name != "posix" or not Path("/proc").exists(), reason="Linux events required")
@@ -124,16 +125,51 @@ exec "$KST_SHELL" "$BUNDLE_DIR/tailscale/scripts/tailscale-service" "$@"
         (self.mod / "disable").unlink()
         self.eventually(lambda: self.status()["components"]["daemon"] == "running")
 
-    def test_requested_web_recovers_and_web_stop_suppresses_recovery(self):
+    @pytest.mark.parametrize("autostart", [True, False], ids=["autostart", "on-demand"])
+    def test_web_demand_recovery_stop_and_restart(self, autostart):
+        self.runtime.set_config(self.runtime.config.replace(
+            "WEB_AUTOSTART=true", f"WEB_AUTOSTART={str(autostart).lower()}"))
         self.runtime.start()
+        daemon = self.pid("tailscaled")
+        if not autostart:
+            self.assert_panel_off()
+            assert self.run("web-restart").returncode == 0
+        assert self.status()["webRequested"]
+        assert self.status()["components"]["web"] == "running"
         original = self.pid("web")
         os.kill(original, signal.SIGKILL)
         self.eventually(lambda: self.pid("web") != original and
                         self.status()["components"]["web"] == "running")
+        assert self.pid("tailscaled") == daemon
         assert self.run("web-stop").returncode == 0
-        time.sleep(1.2)
-        assert self.status()["components"]["web"] == "stopped"
-        assert self.status()["components"]["daemon"] == "running"
+        self.assert_panel_off()
+        assert self.pid("tailscaled") == daemon
+        assert self.run("web-restart").returncode == 0
+        assert self.run("restart").returncode == 0
+        assert not (self.state / "run/web-wanted").exists()
+        if autostart:
+            assert self.status()["webRequested"]
+            assert self.status()["components"]["web"] == "running"
+        else:
+            self.assert_panel_off()
+
+    def assert_panel_off(self):
+        # Observe beyond the first recovery delay; a single stopped snapshot can
+        # miss an unauthorized restart queued by the previous panel parent.
+        deadline = time.monotonic() + 1.2
+        while True:
+            status = self.status()
+            assert status["lifecycle"] == "running"
+            assert status["components"]["web"] == "stopped"
+            assert status["components"]["daemon"] == "running"
+            assert not status["webRequested"]
+            assert "web-unavailable" not in {d["code"] for d in status["diagnostics"]}
+            for name in ["web.pid", "web-parent.pid", "web-log.pid", "web.fifo"]:
+                assert not (self.state / "run" / name).exists()
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return
+            time.sleep(min(0.1, remaining))
 
     @pytest.mark.parametrize("shell", ["sh", "dash", "mksh"])
     def test_delayed_child_exec_records_the_executable_after_start_and_recovery(self, shell):
@@ -142,10 +178,10 @@ exec "$KST_SHELL" "$BUNDLE_DIR/tailscale/scripts/tailscale-service" "$@"
             pytest.skip("Requested shell unavailable")
         self.runtime.env["KST_SHELL"] = executable
         script = self.runtime.scripts / "tailscale-process"
-        script.write_text(script.read_text().replace(
+        replace_once(script,
             '  "$@" 9>&- 8>&- 7>&- 6>&6 5>&5 > "$fifo" 2>&1 &',
             '  (sleep 0.2; exec "$@") 9>&- 8>&- 7>&- 6>&6 5>&5 > "$fifo" 2>&1 &',
-        ))
+        )
         self.runtime.start()
         old = self.pid("tailscaled")
         assert self.status()["lifecycle"] == "running"
@@ -215,11 +251,12 @@ exec "$KST_SHELL" "$BUNDLE_DIR/tailscale/scripts/tailscale-service" "$@"
         clock.write_text("1000\n")
         script = self.runtime.scripts / "tailscale-process"
         # Control elapsed time without changing the production stability threshold.
-        script.write_text(script.read_text().replace(
+        replace_once(script,
             "load_config || exit 1",
             'monotonic() { IFS= read -r now < "$FIXTURE_ROOT/clock"; }\n'
             "load_config || exit 1",
-        ).replace('"$failures" -ge 5', '"$failures" -ge 1'))
+        )
+        replace_once(script, '"$failures" -ge 5', '"$failures" -ge 1')
         self.runtime.set_config(self.runtime.config.replace("WEB_AUTOSTART=true", "WEB_AUTOSTART=false"))
         self.runtime.start()
         old = self.pid("tailscaled")
@@ -273,6 +310,28 @@ exec "$KST_SHELL" "$BUNDLE_DIR/tailscale/scripts/tailscale-service" "$@"
         assert time.monotonic() - started < 5
         assert self.status()["components"]["daemon"] == "stopped"
 
+    @pytest.mark.parametrize(("record", "interface"), [
+        (None, None),
+        ("", None),
+        ("previous-tun\n", "previous-tun"),
+        ("tailscale0\nforeign0\n", None),
+        ("tailscale0;id\n", None),
+    ], ids=["absent", "empty", "recorded-interface", "multiple-lines", "invalid-interface"])
+    def test_userspace_route_cleanup_requires_a_valid_ownership_record(self, record, interface):
+        marker = self.state / "run/userspace-route"
+        if record is not None:
+            marker.write_text(record)
+        result = self.runtime.common("TUN_NAME=changed; with_control_lock remove_userspace_route")
+        assert result.returncode == 0, result.stderr
+        calls = self.root / "ip-calls"
+        if interface is None:
+            assert not calls.exists()
+        else:
+            assert calls.read_text().splitlines() == [
+                f"route del 100.64.0.0/10 dev {interface} metric 5",
+            ]
+        assert not marker.exists()
+
     def test_userspace_helper_exit_recovers_only_owned_route(self):
         shutil.copy(ROOT / "tests/runtime/fake_runtime.py",
                     self.runtime.bin / "hev-socks5-tunnel")
@@ -298,9 +357,9 @@ exec "$KST_SHELL" "$BUNDLE_DIR/tailscale/scripts/tailscale-service" "$@"
 
     def test_install_update_marker_triggers_finalization_without_timer(self):
         controller = self.mod / "control.sh"
-        controller.write_text(controller.read_text().replace(
+        replace_once(controller,
             'exec "$KST_SHELL"',
-            'if [ "$1" = install-finalize ]; then echo finalize >> "$FIXTURE_ROOT/finalized"; exit 0; fi\nexec "$KST_SHELL"'))
+            'if [ "$1" = install-finalize ]; then echo finalize >> "$FIXTURE_ROOT/finalized"; exit 0; fi\nexec "$KST_SHELL"')
         self.runtime.start()
         (self.mod / "update").touch()
         self.eventually(lambda: (self.root / "finalized").exists())
@@ -367,9 +426,9 @@ exec "$KST_SHELL" "$BUNDLE_DIR/tailscale/scripts/tailscale-service" "$@"
         replacement.replace(binary)
         # Install beta.1's strict executable-path comparison in the old runtime.
         old_common = self.runtime.scripts / "common.sh"
-        old_common.write_text(old_common.read_text().replace(
+        replace_once(old_common,
             '[ -n "$start" ] && [ "$actual_executable" = "$executable (deleted)" ] || return 1',
-            'return 1'))
+            'return 1')
         assert self.run("inotify-stop").returncode != 0
         code = '''
           . "$KST_NEW_COMMON"

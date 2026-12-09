@@ -63,7 +63,7 @@ kst_install_complete() (
   chmod 0755 "$prepared/service-entry.sh" || exit 1
 
   wanted=1
-  if [ -f "$TS_DIR/migration-required" ] || ! kst_require_identity_choice; then wanted=0; fi
+  if ! kst_require_identity_choice; then wanted=0; fi
   before=$(kst_current) || exit 1
   # KernelSU enables this module ID after customize; apply that intent now.
   rm -f "$MODDIR/disable" "$MODDIR/remove" || exit 1

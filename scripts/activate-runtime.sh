@@ -25,16 +25,6 @@ kst_stop_generation() (
   kst_runtime "$old" stop
 )
 
-kst_engine_order() {
-  kst_awk -v old="$(cat "$1/engine-version")" -v new="$(cat "$2/engine-version")" 'BEGIN {
-    sub(/^v/, "", old); sub(/^v/, "", new)
-    if (old !~ /^[0-9]+\.[0-9]+\.[0-9]+$/ || new !~ /^[0-9]+\.[0-9]+\.[0-9]+$/) exit 2
-    split(old, a, "."); split(new, b, ".")
-    for (i=1;i<=3;i++) { if (b[i]+0 < a[i]+0) exit 1; if (b[i]+0 > a[i]+0) exit 0 }
-    exit 0
-  }'
-}
-
 kst_activate() (
   candidate=$1
   wanted=$2
@@ -45,7 +35,8 @@ kst_activate() (
     old_code=$(kst_prop "$old" versionCode)
     new_code=$(kst_prop "$new" versionCode)
     [ "$new_code" -gt "$old_code" ] || { kst_error version-not-increasing; exit 1; }
-    kst_engine_order "$old" "$new" || { kst_error engine-downgrade-or-invalid-version; exit 1; }
+    engine_at_least "$(cat "$new/engine-version")" "$(cat "$old/engine-version")" ||
+      { kst_error engine-downgrade-or-invalid-version; exit 1; }
     kst_stop_generation "$old" || { kst_error current-stop-failed; exit 1; }
     if [ -f "$old/tailscale/scripts/tailscale-inotify" ]; then
       kst_runtime "$old" inotify-stop || exit 1

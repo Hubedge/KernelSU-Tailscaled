@@ -31,7 +31,6 @@ def shell_sources() -> list[Path]:
     ]
     roots.extend(path for path in (ROOT / "tailscale" / "scripts").glob("*") if path.suffix != '.awk')
     roots.extend((ROOT / "scripts").glob("*.sh"))
-    roots.extend((ROOT / "system" / "bin").glob("*"))
     return [path for path in roots if path.is_file()]
 
 

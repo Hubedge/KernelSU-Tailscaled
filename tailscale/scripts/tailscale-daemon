@@ -52,19 +52,6 @@ wait_for_daemon() {
   return 1
 }
 
-verify_android_netfilter() {
-  local expected=0 prefs current
-  [ "$NETFILTER_MODE" != on ] || expected=2
-  prefs=$(cli_json prefs debug prefs) || return 1
-  current=$(printf '%s' "$prefs" | json_read netfilter-mode) || return 1
-  [ "$current" = "$expected" ]
-}
-
-apply_android_netfilter() {
-  bounded "$KST_CLI_TIMEOUT" "$TAILSCALE_BIN" --socket="$SOCKET_FILE" set --netfilter-mode="$NETFILTER_MODE" >/dev/null 2>&1 &&
-    verify_android_netfilter
-}
-
 prepare_android_netfilter() {
   # Use the supported preference API before giving the Linux engine a TUN.
   # Userspace networking has no OS router, so persisted netfilter=on cannot
