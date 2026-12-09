@@ -8,7 +8,12 @@ export default defineConfig({
   use: {
     baseURL: "http://127.0.0.1:4174",
     headless: true,
-    channel: process.platform === "win32" ? "msedge" : undefined,
+    channel:
+      process.env.GITHUB_ACTIONS === "true"
+        ? "chrome"
+        : process.platform === "win32"
+          ? "msedge"
+          : undefined,
     trace: "retain-on-failure",
   },
   projects: [

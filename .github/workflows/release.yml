@@ -59,9 +59,7 @@ jobs:
 
       - name: Verify WebUI in desktop and mobile browsers
         working-directory: webroot-src
-        run: |
-          npx playwright install --with-deps chromium
-          npm run test:browser
+        run: npm run test:browser
 
       - name: Verify committed WebUI build
         run: git diff --exit-code -- webroot
