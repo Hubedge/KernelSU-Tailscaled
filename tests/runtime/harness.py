@@ -41,7 +41,7 @@ class RuntimeHarness:
             self.port = sock.getsockname()[1]
         # Lifecycle regressions exercise supervision of an opted-in panel.
         # Dedicated tests exercise the on-demand defaults.
-        self.config = (ROOT / 'tailscale/config/module.conf').read_text().replace('127.0.0.1:8088', f'127.0.0.1:{self.port}').replace('WEB_AUTOSTART=false', 'WEB_AUTOSTART=true').replace('SUPERVISOR_INTERVAL=30', 'SUPERVISOR_INTERVAL=1').replace('RESTART_BACKOFF_MAX=60', 'RESTART_BACKOFF_MAX=4')
+        self.config = (ROOT / 'tailscale/config/module.conf').read_text().replace('127.0.0.1:8088', f'127.0.0.1:{self.port}').replace('WEB_AUTOSTART=false', 'WEB_AUTOSTART=true').replace('RESTART_BACKOFF_MAX=60', 'RESTART_BACKOFF_MAX=4')
         self.set_config(self.config)
         self.write_status()
         (self.root / 'prefs.json').write_text(json.dumps({'Hostname': '', 'CorpDNS': False, 'RouteAll': False, 'Persist': {'PrivateNodeKey': 'PRIVATE_SENTINEL'}}))

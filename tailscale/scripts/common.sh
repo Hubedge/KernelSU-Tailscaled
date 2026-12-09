@@ -49,8 +49,6 @@ NETFILTER_MODE=off
 SOCKS_LISTEN=127.0.0.1:1055
 CONTROL_PROXY=
 DEVICE_HOSTNAME=
-SUPERVISOR_INTERVAL=30
-SUMMARY_INTERVAL=300
 RESTART_BACKOFF_MAX=60
 ANDROID_NATIVE=false
 LOADED_CONFIG=
@@ -159,8 +157,8 @@ parse_config() {
   # Every snapshot starts from defaults, including keys omitted by the file.
   local MODE=native TUN_NAME=tailscale0 TAILSCALE_PORT=41641
   local WEB_LISTEN=127.0.0.1:8088 SOCKS_LISTEN=127.0.0.1:1055
-  local CONTROL_PROXY='' DEVICE_HOSTNAME='' SUPERVISOR_INTERVAL=30 RESTART_BACKOFF_MAX=60
-  local WEB_AUTOSTART=false NETFILTER_MODE=off SUMMARY_INTERVAL=300 summary_configured=false
+  local CONTROL_PROXY='' DEVICE_HOSTNAME='' RESTART_BACKOFF_MAX=60
+  local WEB_AUTOSTART=false NETFILTER_MODE=off
   local line key value
   while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in '' | \#*) continue ;; *=*) ;; *) CONFIG_ERROR='Malformed configuration line'; return 1 ;; esac
@@ -182,18 +180,15 @@ parse_config() {
         CONTROL_PROXY=$value ;;
       DEVICE_HOSTNAME) case "$value" in *[!a-zA-Z0-9_.\ -]*) CONFIG_ERROR='Invalid DEVICE_HOSTNAME'; return 1 ;; esac
         [ "${#value}" -le 63 ] || { CONFIG_ERROR='DEVICE_HOSTNAME exceeds DNS label limit'; return 1; }; DEVICE_HOSTNAME=$value ;;
-      SUPERVISOR_INTERVAL) valid_number "$value" 1 300 || { CONFIG_ERROR='Invalid SUPERVISOR_INTERVAL'; return 1; }; SUPERVISOR_INTERVAL=$value ;;
-      SUMMARY_INTERVAL) valid_number "$value" 60 3600 || { CONFIG_ERROR='Invalid SUMMARY_INTERVAL'; return 1; }; SUMMARY_INTERVAL=$value; summary_configured=true ;;
+      # Retired polling settings remain valid in existing configuration files.
+      SUPERVISOR_INTERVAL) valid_number "$value" 1 300 || { CONFIG_ERROR='Invalid SUPERVISOR_INTERVAL'; return 1; } ;;
+      SUMMARY_INTERVAL) valid_number "$value" 60 3600 || { CONFIG_ERROR='Invalid SUMMARY_INTERVAL'; return 1; } ;;
       RESTART_BACKOFF_MAX) valid_number "$value" 1 300 || { CONFIG_ERROR='Invalid RESTART_BACKOFF_MAX'; return 1; }; RESTART_BACKOFF_MAX=$value ;;
       *) CONFIG_ERROR='Unknown configuration key'; return 1 ;;
     esac
   done <<EOF
 $1
 EOF
-  # Old installations explicitly stored the former five-second default. Apply
-  # the new idle default without rewriting their configuration; adding the new
-  # summary setting makes an explicitly chosen five-second interval effective.
-  if [ "$summary_configured" = false ] && [ "$SUPERVISOR_INTERVAL" = 5 ]; then SUPERVISOR_INTERVAL=30; fi
   CONFIG_VALUES="$MODE
 $TUN_NAME
 $TAILSCALE_PORT
@@ -201,11 +196,9 @@ $WEB_LISTEN
 $SOCKS_LISTEN
 $CONTROL_PROXY
 $DEVICE_HOSTNAME
-$SUPERVISOR_INTERVAL
 $RESTART_BACKOFF_MAX
 $WEB_AUTOSTART
-$NETFILTER_MODE
-$SUMMARY_INTERVAL"
+$NETFILTER_MODE"
 }
 
 load_config() {
@@ -213,8 +206,8 @@ load_config() {
   CONFIG_ERROR=
   [ -f "$config" ] || config="$BUNDLE_DIR/tailscale/config/module.conf"
   [ -f "$config" ] || { CONFIG_ERROR='Configuration file is missing'; return 1; }
-  # Compare the small file using shell builtins. Unchanged supervisor passes
-  # need neither validation subprocesses nor another Android getprop call.
+  # Compare the small file using shell builtins. Unchanged reloads need neither
+  # validation subprocesses nor another Android getprop call.
   while IFS= read -r line || [ -n "$line" ]; do
     content="$content$line
 "
@@ -226,8 +219,8 @@ load_config() {
   {
     IFS= read -r MODE; IFS= read -r TUN_NAME; IFS= read -r TAILSCALE_PORT
     IFS= read -r WEB_LISTEN; IFS= read -r SOCKS_LISTEN; IFS= read -r CONTROL_PROXY
-    IFS= read -r DEVICE_HOSTNAME; IFS= read -r SUPERVISOR_INTERVAL; IFS= read -r RESTART_BACKOFF_MAX
-    IFS= read -r WEB_AUTOSTART; IFS= read -r NETFILTER_MODE; IFS= read -r SUMMARY_INTERVAL
+    IFS= read -r DEVICE_HOSTNAME; IFS= read -r RESTART_BACKOFF_MAX
+    IFS= read -r WEB_AUTOSTART; IFS= read -r NETFILTER_MODE
   } <<EOF
 $CONFIG_VALUES
 EOF
@@ -355,27 +348,6 @@ owned_alive() {
   case "$start" in '' | *[!0-9]*) return 1 ;; esac
   [ -n "$executable" ] && [ "$identity" = "$expected" ] && [ "$recorded_arg" = "$required" ] || return 1
   pid_matches "$pid" "$expected" "$required" "$start" "$executable" "$inode"
-}
-
-cached_owned_alive() {
-  # Read-only supervisor fast path. A changed record needs full validation;
-  # unchanged records only need the kernel starttime/state check. Mutation
-  # paths continue to call owned_alive/stop_owned, including exe/cmdline checks.
-  local file="$1" expected="$2" required="$3" cached="$4" pid start executable identity recorded_arg
-  OWNED_SNAPSHOT=
-  [ -r "$file" ] || return 1
-  {
-    IFS= read -r pid && IFS= read -r start && IFS= read -r executable &&
-      IFS= read -r identity && IFS= read -r recorded_arg
-  } < "$file" || return 1
-  case "$pid:$start" in *[!0-9:]*|:*|*:) return 1 ;; esac
-  [ "$pid" -gt 1 ] && [ -n "$executable" ] && [ "$identity" = "$expected" ] && [ "$recorded_arg" = "$required" ] || return 1
-  read_process_starttime "$pid" || return 1
-  [ "$PROCESS_STARTTIME" = "$start" ] || return 1
-  OWNED_SNAPSHOT="$pid:$start:$executable:$identity:$recorded_arg"
-  if [ "$cached" != "$OWNED_SNAPSHOT" ]; then
-    pid_matches "$pid" "$expected" "$required" "$start" "$executable" || { OWNED_SNAPSHOT=; return 1; }
-  fi
 }
 
 record_process_gone() {
@@ -617,7 +589,6 @@ tcp_ready() {
 
 module_disabled() { [ -f "$MODDIR/disable" ] || [ -f "$MODDIR/remove" ]; }
 daemon_running() { owned_alive "$DAEMON_PID" "$TAILSCALED_BIN" "--socket=$SOCKET_FILE"; }
-supervisor_health() { owned_alive "$SUPERVISOR_PID" "$SUPERVISOR_SCRIPT"; }
 web_running() { owned_alive "$WEB_PID" "$TAILSCALE_BIN" "--socket=$SOCKET_FILE"; }
 web_requested() {
   local requested

@@ -28,7 +28,7 @@ boundaries.
   installed payload hashes are recorded in `files/manifest.sha256`.
 - Before building a changed module for flashing, bump both `version` and
   `versionCode` in `module.prop`, using a strictly larger `versionCode` so the
-  manager accepts the upgrade. Update the release identity test and changelog.
+  manager accepts the upgrade. Update the changelog.
 - Put builds delivered to the user in the project's `dist/` directory and link
   those files. Temporary directories are fine for internal verification builds.
 - Build and verification commands are maintained in

@@ -11,10 +11,10 @@ compatibility. Keep claims bounded to the exact version, artifact, and tests
 performed.
 
 1. Update `version` and `versionCode` in `module.prop`. Every separately published
-   version, including prereleases, needs a strictly larger `versionCode`.
+   version, including prereleases, needs a strictly larger `versionCode` than the
+   previous release.
    For example, `2.1.1` can use `20100001` after `2.1.0` / `20100000`.
-2. Update `tests/test_metadata.py` to match the new release identity and add the
-   user-facing changes to `CHANGELOG.txt`.
+2. Add the user-facing changes to `CHANGELOG.txt`.
 3. Run the checks and build packages described in
    [development](../development.md#tests-and-builds). Review the exact candidate
    ZIPs before publication.

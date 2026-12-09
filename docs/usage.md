@@ -38,8 +38,9 @@ are preserved; fresh identities start with DNS, subnet routes, and exit routing
 disabled. With netfilter off, advertised routes do not gain forwarding/NAT
 automatically.
 
-The legacy `SUPERVISOR_INTERVAL` and `SUMMARY_INTERVAL` keys are accepted for
-configuration compatibility but no longer schedule periodic checks.
+The legacy `SUPERVISOR_INTERVAL` and `SUMMARY_INTERVAL` keys are validated for
+configuration compatibility and otherwise ignored; they schedule no periodic
+checks.
 
 ## Lifecycle
 

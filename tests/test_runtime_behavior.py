@@ -125,25 +125,6 @@ class TestRuntimeBehavior(RuntimeHarness):
         '''], env=self.env, capture_output=True, text=True, timeout=10)
         assert result.returncode == 0, result.stderr
 
-    def test_cached_liveness_revalidates_changed_records_and_keeps_stop_strict(self):
-        self.start()
-        result = self.common('''
-          cached_owned_alive "$DAEMON_PID" "$TAILSCALED_BIN" "--socket=$SOCKET_FILE" '' || exit 1
-          cache=$OWNED_SNAPSHOT
-          pid_matches() { return 1; }
-          cached_owned_alive "$DAEMON_PID" "$TAILSCALED_BIN" "--socket=$SOCKET_FILE" "$cache" || exit 2
-          owned_alive "$DAEMON_PID" "$TAILSCALED_BIN" "--socket=$SOCKET_FILE" && exit 3
-          # A syntactically valid but changed record must trigger full revalidation.
-          sed -i '3s|.*|/different-executable|' "$DAEMON_PID"
-          cached_owned_alive "$DAEMON_PID" "$TAILSCALED_BIN" "--socket=$SOCKET_FILE" "$cache" && exit 4
-          exit 0
-        ''')
-        assert result.returncode == 0, result.stderr
-        # Restore the record so tearDown can stop the fixture without ambiguity.
-        pid = int((self.state / 'run/tailscaled.pid').read_text().splitlines()[0])
-        result = self.common(f'write_pid "$DAEMON_PID" {pid} "$TAILSCALED_BIN" "--socket=$SOCKET_FILE"')
-        assert result.returncode == 0, result.stderr
-
     def test_process_starttime_handles_parentheses_and_rejects_zombies(self):
         import sys
         proc = subprocess.Popen(
@@ -787,18 +768,17 @@ case "$mode" in'''))
         assert 'android-resolver-unavailable' in diagnostics
         assert 'DNS' in diagnostics['android-resolver-unavailable']['message']
 
-    def test_android_native_uses_interface_binding_without_mark_route_dependency(self):
-        self.write_status(backend='NeedsLogin', peers=False)
+    @pytest.mark.parametrize("backend", ['NeedsLogin', 'Running', 'Starting', 'NoState'])
+    def test_android_native_uses_interface_binding_without_mark_route_dependency(self, backend):
+        self.write_status(backend=backend, peers=False)
         (self.root / 'android-runtime').touch()
-        (self.root / 'marked-route-fail').touch()
         self.start()
-        diagnostics = {item['code']: item for item in self.status()['diagnostics']}
-        assert 'android-marked-route-unreachable' not in diagnostics
+        assert self.status()['components']['daemon'] == 'running'
         environment = json.loads((self.root / 'daemon-environment.json').read_text())
         assert environment['bind'] == 'true'
         calls_file = self.root / 'ip-calls'
         calls = calls_file.read_text().splitlines() if calls_file.exists() else []
-        assert 'route get 1.1.1.1 mark 0x80000' not in calls
+        assert not any('mark' in call.split() for call in calls)
         assert not any(' route add ' in f' {call} ' or ' route replace ' in f' {call} '
                              for call in calls)
 
@@ -907,16 +887,18 @@ case "$mode" in'''))
         assert self.status()['components']['web'] == 'stopped'
         assert not (self.state / 'run/web-wanted').exists()
 
-    def test_legacy_idle_settings_adopt_new_defaults_without_rewriting_config(self):
-        legacy = 'MODE=native\nSUPERVISOR_INTERVAL=5\n'
-        self.set_config(legacy)
-        result = self.common('load_config && printf "%s %s %s %s" "$SUPERVISOR_INTERVAL" "$SUMMARY_INTERVAL" "$WEB_AUTOSTART" "$NETFILTER_MODE"')
+    @pytest.mark.parametrize("settings", [
+        'SUPERVISOR_INTERVAL=5\n',
+        'SUPERVISOR_INTERVAL=5\nSUMMARY_INTERVAL=600\n',
+        'SUPERVISOR_INTERVAL=300\nSUMMARY_INTERVAL=3600\n',
+    ])
+    def test_legacy_polling_settings_are_accepted_without_rewriting_config(self, settings):
+        config = 'MODE=native\n' + settings + 'WEB_AUTOSTART=true\nRESTART_BACKOFF_MAX=4\n'
+        self.set_config(config)
+        result = self.common('load_config && printf "%s %s %s %s" "$MODE" "$WEB_AUTOSTART" "$NETFILTER_MODE" "$RESTART_BACKOFF_MAX"')
         assert result.returncode == 0, result.stderr
-        assert result.stdout == '30 300 false off'
-        assert legacy == (self.state / 'config/module.conf').read_text()
-        self.set_config(legacy + 'SUMMARY_INTERVAL=600\nWEB_AUTOSTART=true\n')
-        result = self.common('load_config && printf "%s %s %s" "$SUPERVISOR_INTERVAL" "$SUMMARY_INTERVAL" "$WEB_AUTOSTART"')
-        assert result.stdout == '5 600 true'
+        assert result.stdout == 'native true off 4'
+        assert config == (self.state / 'config/module.conf').read_text()
 
     def test_invalid_power_settings_are_rejected(self):
         for setting in ['WEB_AUTOSTART=maybe', 'NETFILTER_MODE=nodivert', 'SUMMARY_INTERVAL=5']:
@@ -937,7 +919,6 @@ case "$mode" in'''))
             ash.write_text('#!/bin/sh\nexec "' + shutil.which('busybox') + '" sh "$@"\n')
             ash.chmod(0o755)
             shell = str(ash)
-        self.set_config(self.config.replace('SUPERVISOR_INTERVAL=1', 'SUPERVISOR_INTERVAL=300'))
         env = dict(self.env, KST_SHELL=shell)
         assert self.run_command('start', env=env).returncode == 0
         time.sleep(1)
@@ -948,29 +929,6 @@ case "$mode" in'''))
         assert self.run_command('stop', env=env).returncode == 0
         assert time.monotonic() - started < 5
         assert self.status()['components']['daemon'] == 'stopped'
-
-    def test_running_android_does_not_treat_mark_probe_as_login_failure(self):
-        (self.root / 'android-runtime').touch()
-        (self.root / 'marked-route-fail').touch()
-        self.start()
-        codes = {item['code'] for item in self.status()['diagnostics']}
-        assert 'android-marked-route-unreachable' not in codes
-
-    def test_authenticated_android_starting_does_not_report_login_route_failure(self):
-        self.write_status(backend='Starting', peers=False)
-        (self.root / 'android-runtime').touch()
-        (self.root / 'marked-route-fail').touch()
-        self.start()
-        codes = {item['code'] for item in self.status()['diagnostics']}
-        assert 'android-marked-route-unreachable' not in codes
-
-    def test_android_no_state_during_startup_does_not_report_route_failure(self):
-        self.write_status(backend='NoState', peers=False)
-        (self.root / 'android-runtime').touch()
-        (self.root / 'marked-route-fail').touch()
-        self.start()
-        codes = {item['code'] for item in self.status()['diagnostics']}
-        assert 'android-marked-route-unreachable' not in codes
 
     def test_cli_timeout_and_malformed_json_are_visible(self):
         self.start()

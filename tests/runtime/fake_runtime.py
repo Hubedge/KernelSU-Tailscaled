@@ -107,9 +107,6 @@ elif name == 'ip':
     if 'address' in args or 'addr' in args:
         print((root / 'addresses').read_text())
     elif 'route' in args:
-        if 'mark' in args and (root / 'marked-route-fail').exists():
-            print('RTNETLINK answers: Network is unreachable', file=sys.stderr)
-            sys.exit(2)
         print((root / 'routes').read_text())
 elif name == 'nc':
     try:

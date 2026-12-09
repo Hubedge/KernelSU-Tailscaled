@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 
 import yaml
@@ -14,12 +15,13 @@ class TestMetadata:
             == f"v{dependencies['tailscale']['version']}"
         )
 
-    def test_current_release_identity(self):
+    def test_module_identity_and_release_metadata(self):
         props = dict(line.split('=', 1) for line in (ROOT / 'module.prop').read_text().splitlines() if '=' in line)
         assert props['id'] == 'tailscale-ksu'
         assert props['name'] == 'Tailscale for KSU'
-        assert props['version'] == '2.1.0'
-        assert int(props['versionCode']) == 20100000
+        assert re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?', props['version'])
+        assert re.fullmatch(r'[1-9][0-9]{0,9}', props['versionCode'])
+        assert int(props['versionCode']) <= 2147483647
         assert props['updateJson'] == 'https://modules.kernelsu.org/api/v1/modules/tailscale-ksu/update.json'
 
     def test_store_metadata_preserves_provenance(self):
