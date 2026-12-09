@@ -310,6 +310,50 @@ class TestRuntimeBehavior(RuntimeHarness):
             proc.terminate()
             proc.wait()
 
+    @pytest.mark.parametrize("exit_phase", ["before-stat-read", "after-stat-read"])
+    def test_process_exit_during_gone_check_is_confirmed(self, exit_phase):
+        proc = subprocess.Popen(['sleep', '30'])
+        release = self.root / 'release-stat-read'
+        try:
+            result = self.common(f'write_pid "$RUN_DIR/exiting.pid" {proc.pid} sleep 30')
+            assert result.returncode == 0, result.stderr
+            body = f'stat_path=/proc/{proc.pid}/stat\nexit_phase={exit_phase}\n' + '''
+              sed() {
+                local snapshot
+                case "$*" in *"$stat_path")
+                  if [ "$exit_phase" = after-stat-read ]; then
+                    snapshot=$(command sed "$@")
+                  fi
+                  : > "$FIXTURE_ROOT/stat-read-ready"
+                  while [ ! -f "$FIXTURE_ROOT/release-stat-read" ]; do sleep 0.01; done
+                  if [ "$exit_phase" = after-stat-read ]; then
+                    printf '%s\\n' "$snapshot"
+                    return 0
+                  fi
+                esac
+                command sed "$@"
+              }
+              record_process_gone "$RUN_DIR/exiting.pid"
+            '''
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+                checked = pool.submit(self.common, body)
+                try:
+                    deadline = time.monotonic() + 5
+                    while not (self.root / 'stat-read-ready').exists():
+                        assert time.monotonic() < deadline, 'Gone check did not reach stat read'
+                        time.sleep(0.01)
+                    proc.terminate()
+                    proc.wait(timeout=3)
+                finally:
+                    release.touch()
+                result = checked.result(timeout=5)
+            assert result.returncode == 0, result.stderr
+        finally:
+            release.touch()
+            if proc.poll() is None:
+                proc.terminate()
+                proc.wait(timeout=3)
+
     def check_hung_argument_reader(self, shell):
         self.start()
         backend = busybox_for_runtime(self.root / 'busybox')

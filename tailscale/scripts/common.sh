@@ -385,6 +385,8 @@ record_process_gone() {
   # A failed identity check is not proof of exit. Retain ambiguous live records.
   # shellcheck disable=SC2016
   snapshot=$(sed 's/^.*) //' "/proc/$pid/stat" 2>/dev/null | awk_command '{print $1, $20}')
+  # The process may exit while procfs is being read, leaving no or stale data.
+  [ -d "/proc/$pid" ] || return 0
   state=${snapshot%% *}
   current=${snapshot#* }
   case "$state" in Z | X) return 0 ;; esac

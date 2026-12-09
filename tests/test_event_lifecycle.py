@@ -152,7 +152,10 @@ exec "$KST_SHELL" "$BUNDLE_DIR/tailscale/scripts/tailscale-service" "$@"
         os.kill(old, signal.SIGKILL)
         self.eventually(lambda: self.pid("tailscaled") != old and
                         self.status()["lifecycle"] == "running")
-        assert self.run("stop").returncode == 0
+        stopped = self.run("stop")
+        assert stopped.returncode == 0, (
+            stopped.stdout + stopped.stderr + self.run("diagnostics").stdout
+        )
         assert self.status()["components"]["daemon"] == "stopped"
 
     def test_recovery_exhausts_five_attempts_and_restart_resets_budget(self):
