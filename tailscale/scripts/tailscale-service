@@ -92,7 +92,7 @@ version_json() {
 
 status_json() {
   local enabled=true inotify=stopped daemon=stopped web=stopped lifecycle=stopped config_ok=1 failure
-  local tailscale_status=null tailscale_prefs=null module_version engine_version backend warning health saved netfilter web_needed=false
+  local tailscale_status=null tailscale_prefs=null module_version engine_version warning health saved netfilter web_needed=false
   DIAGNOSTICS=
   DATA_PLANE=stopped
   load_config || { config_ok=0; diagnostic config-invalid error "$CONFIG_ERROR"; }
@@ -150,7 +150,6 @@ status_json() {
   elif [ "$config_ok" = 0 ] || [ ! -x "$TAILSCALED_BIN" ]; then lifecycle=failed
   elif [ "$daemon" = running ]; then
     lifecycle=running
-    backend=$(printf '%s' "$tailscale_status" | json_read backend 2>/dev/null)
     if { [ "$web_needed" = true ] && [ "$web" != running ]; } || [ "$DATA_PLANE" != running ] || [ -n "$health" ]; then lifecycle=degraded; fi
     if [ "$web_needed" = true ] && [ "$web" != running ]; then diagnostic web-unavailable warning 'Official loopback web panel is not ready'; fi
     owned_alive "$RUN_DIR/tailscaled-parent.pid" "$PROCESS_SCRIPT" tailscaled || {

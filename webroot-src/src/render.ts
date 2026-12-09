@@ -210,7 +210,7 @@ export function renderLogs(root: HTMLElement, logs: string, kind: "logs" | "diag
   root.append(actions);
 }
 
-export function renderMessage(root: HTMLElement, title: string, message: string, retryAction = "refresh"): void {
+export function renderMessage(root: HTMLElement, title: string, message: string): void {
   root.replaceChildren();
   const header = document.createElement("header");
   appendText(header, "p", "Tailscale for KSU", "eyebrow");
@@ -219,7 +219,6 @@ export function renderMessage(root: HTMLElement, title: string, message: string,
   appendText(root, "p", message, "message");
   const actions = document.createElement("nav");
   actions.className = "secondary-actions";
-  addButton(actions, retryAction, "重试", "重试当前操作");
-  if (retryAction !== "refresh") addButton(actions, "back", "返回", "返回状态页");
+  addButton(actions, "refresh", "重试", "重试当前操作");
   root.append(actions);
 }

@@ -3,7 +3,6 @@
 SCRIPT_DIR=${0%/*}
 . "$SCRIPT_DIR/common.sh"
 FRESH_MARKER="$TS_DIR/fresh-defaults.pending"
-HOSTNAME_MARKER="$TS_DIR/hostname.initialized"
 
 hostname_slug() {
   printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9-]/-/g; s/--*/-/g; s/^-//; s/-$//' | cut -c 1-63 | sed 's/-$//'
@@ -25,7 +24,6 @@ initialize_hostname() {
   case "$current" in '' | localhost) ;; *) hostname="$current" ;; esac
   if bounded "$KST_CLI_TIMEOUT" "$TAILSCALE_BIN" --socket="$SOCKET_FILE" set --hostname="$hostname" \
     --accept-dns=false --accept-routes=false --exit-node= --advertise-routes= >/dev/null 2>&1; then
-    : > "$HOSTNAME_MARKER"
     rm -f "$FRESH_MARKER"
     log INFO 'Initialized fresh hostname and conservative DNS/route preferences'
   else

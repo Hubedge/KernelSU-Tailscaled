@@ -296,16 +296,6 @@ exec "$KST_SHELL" "$BUNDLE_DIR/tailscale/scripts/tailscale-service" "$@"
                 "route add 100.64.0.0/10 dev tailscale0 metric 5",
             ]
 
-    def test_idle_state_has_no_periodic_queries_or_file_writes(self):
-        self.runtime.start()
-        watched = [self.state / "run", self.state / "logs",
-                   self.state / "run/control.lock", self.root / "ip-calls",
-                   self.root / "sets", self.state / "run/lifecycle"]
-        time.sleep(0.2)
-        before = {p: p.stat().st_mtime_ns if p.exists() else None for p in watched}
-        time.sleep(2.2)
-        assert before == {p: p.stat().st_mtime_ns if p.exists() else None for p in watched}
-
     def test_install_update_marker_triggers_finalization_without_timer(self):
         controller = self.mod / "control.sh"
         controller.write_text(controller.read_text().replace(

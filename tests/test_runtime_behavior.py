@@ -156,6 +156,7 @@ class TestRuntimeBehavior(RuntimeHarness):
         scripts.mkdir()
         (scripts / 'status-summary.sh').write_text('#!/bin/sh\necho summary >> "$FIXTURE_ROOT/summaries"\n')
         (scripts / 'hot-finalize.sh').write_text('#!/bin/sh\necho finalize >> "$FIXTURE_ROOT/finalizations"\n')
+        (self.root / 'trace-queries').touch()
         self.start()
         deadline = time.monotonic() + 5
         while not (self.root / 'summaries').exists() and time.monotonic() < deadline:
@@ -163,13 +164,21 @@ class TestRuntimeBehavior(RuntimeHarness):
         assert (self.root / 'summaries').read_text() == 'summary\n'
         # Startup permission/lock setup has completed. Record persistent changes.
         time.sleep(0.3)
-        before = {path: path.stat().st_ctime_ns for path in
-                  [self.state, self.state / 'run', self.state / 'logs', self.state / 'config',
-                   self.state / 'run/control.lock']}
+        watched = [self.state, self.state / 'run', self.state / 'logs', self.state / 'config',
+                   self.state / 'run/control.lock', self.state / 'run/lifecycle',
+                   self.root / 'ip-calls', self.root / 'sets', self.root / 'status-calls']
+
+        def snapshot():
+            return {
+                path: (path.stat().st_ctime_ns, path.stat().st_mtime_ns) if path.exists() else None
+                for path in watched
+            }
+
+        before = snapshot()
         time.sleep(2.2)
         assert (self.root / 'summaries').read_text() == 'summary\n'
         assert not (self.root / 'finalizations').exists()
-        assert before == {path: path.stat().st_ctime_ns for path in before}
+        assert before == snapshot()
         for name in ['tailscaled-parent', 'web-parent', 'notify-parent']:
             pid = (self.state / 'run' / f'{name}.pid').read_text().splitlines()[0]
             children = Path(f'/proc/{pid}/task/{pid}/children').read_text().split()
@@ -398,7 +407,6 @@ class TestRuntimeBehavior(RuntimeHarness):
 
     def test_unverified_live_daemon_preserves_socket_and_blocks_restart(self):
         assert self.run_command('start').returncode == 0
-        self.common('stop_owned "$SUPERVISOR_PID" "$SUPERVISOR_SCRIPT"')
         pidfile = self.state / 'run/tailscaled.pid'
         original = pidfile.read_text()
         lines = original.splitlines()
