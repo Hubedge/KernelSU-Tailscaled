@@ -3,19 +3,22 @@
 ## Tests and builds
 
 Run the Python runtime, install, package, and release tests from the repository
-root. Create a virtual environment and install the test dependencies first:
+root with [uv](https://docs.astral.sh/uv/getting-started/installation/):
 
 ```sh
-python3 -m venv .venv
-. .venv/bin/activate
-python3 -m pip install -r requirements-test.txt
-python3 -m pytest
+uv run --locked pytest
 ```
 
-Pytest runs quietly by default and captures test output. Use `python3 -m pytest -vv`
-for individual test names, `-s` for live output, or a test path or `-k EXPRESSION`
-to select cases. Use plain assertions, fixtures for setup and cleanup, and
-parametrization for independent cases when adding Python tests.
+uv selects Python from `.python-version`, downloads it if needed, and creates
+`.venv` with the development dependencies pinned in `uv.lock`. CI runs the same
+command; `--locked` fails if the lockfile needs updating. After deliberately
+changing dependencies in `pyproject.toml`, run `uv lock` and commit both files.
+
+Pytest runs quietly by default and captures test output. Use
+`uv run --locked pytest -vv` for individual test names, `-s` for live output, or
+a test path or `-k EXPRESSION` to select cases. Use plain assertions, fixtures for
+setup and cleanup, and parametrization for independent cases when adding Python
+tests.
 
 Run frontend checks and rebuild the committed WebUI:
 
@@ -37,9 +40,11 @@ python3 scripts/verify-package.py --zip dist/KernelSU-Tailscaled-vVERSION.zip --
 ```
 
 Use the exact generated ZIP name and matching architecture (`all`, `arm`, or
-`arm64`). Runtime and lifecycle behavior tests need Linux or WSL; Windows-only
-unit runs skip those cases. CI also checks shell syntax, ShellCheck, browser
-behavior, all three package variants, and reproducible package bytes.
+`arm64`). The build and verification scripts need only standard-library Python;
+uv manages the test environment. Runtime and lifecycle behavior tests need Linux
+or WSL; Windows-only unit runs skip those cases. CI also checks shell syntax,
+ShellCheck, browser behavior, all three package variants, and reproducible
+package bytes.
 
 ## Binary dependencies
 

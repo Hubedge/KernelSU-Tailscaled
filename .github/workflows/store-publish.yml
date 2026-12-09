@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.13"
+          python-version-file: ".python-version"
       - name: Download one verified source universal ZIP
         env:
           GH_TOKEN: ${{ github.token }}
