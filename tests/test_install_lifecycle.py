@@ -1,6 +1,7 @@
 import hashlib
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import zipfile
@@ -174,6 +175,60 @@ class TestInstallLifecycle:
         (self.module / "update").touch()
         self.run_control("boot")
         assert "versionCode=20000002" in (self.active() / "module.prop").read_text()
+
+    def test_repeated_upgrades_prune_unreferenced_generations(self):
+        self.run_control("boot")
+        generations = [self.active()]
+        for code in range(20000002, 20000005):
+            self.make_bundle(self.staged, code)
+            self.run_control("apply-staged")
+            generations.append(self.active())
+        # The last command's caller can still be the third generation.
+        self.run_control("boot")
+        assert set((self.state / "releases").iterdir()) == set(generations[-2:])
+        assert (self.state / "previous").resolve() == generations[-2]
+        assert (self.state / "run/fake-running").exists()
+
+    def test_cleanup_failure_does_not_fail_successful_activation(self):
+        self.run_control("boot")
+        (self.state / "previous").symlink_to(self.state / "missing")
+        self.make_bundle(self.staged, 20000002)
+        # Activation replaces previous, so use an invalid engine-ready pointer.
+        (self.state / "engine-ready").symlink_to(self.state / "missing-engine")
+        result = self.run_control("apply-staged")
+        assert "Version cleanup failed" in result.stderr
+        assert "versionCode=20000002" in (self.active() / "module.prop").read_text()
+        assert (self.state / "run/fake-running").exists()
+
+    def test_blocked_finalization_releases_control_lock_for_stop(self):
+        cli = self.module / "bin/tailscale"
+        cli.write_text('''#!/bin/sh
+case "$*" in
+  *"ip -4"*)
+    : > "$TS_DIR/run/probe-started"
+    read -r ignored < "$TS_DIR/run/probe-block"
+    ;;
+esac
+''')
+        for name in ("action.sh", "service.sh", "uninstall.sh"):
+            (self.module / name).write_text("#!/bin/sh\nexit 0\n")
+        self.manifest(self.module)
+        self.run_control("boot")
+        current = self.active()
+        shutil.copytree(current, self.staged)
+        (self.module / "update").touch()
+        (self.state / "run/lifecycle").write_text("running\n")
+        os.mkfifo(self.state / "run/probe-block")
+        self.env["KST_CLI_TIMEOUT"] = "1"
+        with socket.socket(socket.AF_UNIX) as sock:
+            sock.bind(str(self.state / "run/tailscaled.sock"))
+            self.run_control("start")
+        assert (self.state / "run/probe-started").exists()
+        assert (self.module / "update").exists()
+        assert self.staged.exists()
+        self.env["KST_LOCK_TIMEOUT"] = "1"
+        self.run_control("stop")
+        assert not (self.state / "run/fake-running").exists()
 
     def test_equal_version_different_content_rejected(self):
         self.run_control("boot")

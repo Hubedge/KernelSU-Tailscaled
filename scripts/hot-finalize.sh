@@ -34,7 +34,15 @@ done < "$BUNDLE_DIR/bundle.sha256"
 [ "$(sed -n '1p' "$TS_DIR/run/wanted" 2>/dev/null)" = 1 ] || exit 0
 [ "$(sed -n '1p' "$TS_DIR/run/lifecycle" 2>/dev/null)" = running ] || exit 0
 [ -S "$TS_DIR/run/tailscaled.sock" ] || exit 0
-"$BUNDLE_DIR/bin/tailscale" --socket="$TS_DIR/run/tailscaled.sock" ip -4 >/dev/null 2>&1 || exit 0
+# Finalization runs under the control lock; an unresponsive daemon must leave
+# the pending update intact and let later Stop/Disable commands acquire it.
+if [ -x "${KST_BUSYBOX:-/data/adb/ksu/bin/busybox}" ]; then
+  "${KST_BUSYBOX:-/data/adb/ksu/bin/busybox}" timeout -s KILL "${KST_CLI_TIMEOUT:-3}" \
+    "$BUNDLE_DIR/bin/tailscale" --socket="$TS_DIR/run/tailscaled.sock" ip -4 >/dev/null 2>&1 || exit 0
+else
+  timeout -s KILL "${KST_CLI_TIMEOUT:-3}" \
+    "$BUNDLE_DIR/bin/tailscale" --socket="$TS_DIR/run/tailscaled.sock" ip -4 >/dev/null 2>&1 || exit 0
+fi
 
 rm -f "$MODDIR/update" || exit 0
 rm -rf "$KST_STAGED_DIR"

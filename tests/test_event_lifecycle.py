@@ -1,3 +1,4 @@
+import hashlib
 import os
 import shutil
 import signal
@@ -67,6 +68,37 @@ exec "$KST_SHELL" "$BUNDLE_DIR/tailscale/scripts/tailscale-service" "$@"
         assert starts == (self.root / "starts").read_text()
         assert self.status()["components"]["daemon"] == "stopped"
         assert self.status()["components"]["inotifyd"] == "running"
+
+    @pytest.mark.parametrize("shell", ["sh", "mksh"])
+    def test_background_users_hold_bundle_and_engine_leases(self, shell):
+        executable = shutil.which(shell)
+        if not executable:
+            pytest.skip("Requested shell unavailable")
+        self.runtime.env["KST_SHELL"] = executable
+        (self.runtime.bundle / "engine-version").write_text("1.104.2\n")
+        engine = self.state / "engines" / ("1.106.0-arm64-" + "c" * 64)
+        (engine / "bin").mkdir(parents=True)
+        for name in ("tailscale", "tailscaled"):
+            shutil.copy(self.runtime.bin / name, engine / "bin" / name)
+        (engine / "engine-version").write_text("1.106.0\n")
+        (engine / "engine.sha256").write_text("".join(
+            f"{hashlib.sha256((engine / name).read_bytes()).hexdigest()}  {name}\n"
+            for name in ("bin/tailscale", "bin/tailscaled", "engine-version")
+        ))
+        (self.state / "engine-current").symlink_to(engine)
+        self.runtime.start()
+        for directory in (self.runtime.bundle, engine):
+            result = subprocess.run(["flock", "-xn", str(directory), "true"], timeout=5)
+            assert result.returncode == 1
+        assert self.run("stop").returncode == 0
+        # The watcher must keep its handler bundle without pinning an old engine.
+        assert self.status()["components"]["inotifyd"] == "running"
+        result = subprocess.run(["flock", "-xn", str(self.runtime.bundle), "true"], timeout=5)
+        assert result.returncode == 1
+        subprocess.run(["flock", "-x", "-w", "5", str(engine), "true"], check=True, timeout=6)
+        assert self.run("inotify-stop").returncode == 0
+        subprocess.run(["flock", "-x", "-w", "5", str(self.runtime.bundle), "true"],
+                       check=True, timeout=6)
 
     def test_rename_disable_and_remove_flags_are_resolved_from_current_state(self):
         self.runtime.start()

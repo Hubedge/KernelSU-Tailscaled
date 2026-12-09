@@ -8,9 +8,9 @@ trap '' HUP
 
 if [ "$1" != --session ]; then
   if [ -x "$KST_BUSYBOX" ] && "$KST_BUSYBOX" --list | grep -qx setsid; then
-    exec "$KST_BUSYBOX" setsid "$KST_SHELL" "$0" --session "$@"
+    exec "$KST_BUSYBOX" setsid "$KST_SHELL" "$0" --session "$@" 6>&6 5>&5
   elif command -v setsid >/dev/null 2>&1; then
-    exec setsid "$KST_SHELL" "$0" --session "$@"
+    exec setsid "$KST_SHELL" "$0" --session "$@" 6>&6 5>&5
   fi
   log WARN 'setsid unavailable; starting with inherited session'
 else
@@ -40,8 +40,8 @@ while :; do
   sleep 0.05
 done
 case "$mode" in
-  input) exec "$@" < "$stream" ;;
-  output) exec "$@" > "$stream" 2>&1 ;;
-  quiet) exec "$@" ;;
+  input) exec "$@" < "$stream" 6>&6 5>&5 ;;
+  output) exec "$@" > "$stream" 2>&1 6>&6 5>&5 ;;
+  quiet) exec "$@" 6>&6 5>&5 ;;
   *) exit 2 ;;
 esac

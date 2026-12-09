@@ -1,5 +1,12 @@
 v2.0.6 (unreleased)
 
+- Prune unreferenced module releases and Tailscale engines after successful
+  updates and at boot, retaining selected, previous, staged, and in-use versions.
+  Defer cleanup during engine recovery and retry cleanup failures.
+  When upgrading from a runtime without version leases, defer initial pruning
+  until the next boot to protect commands still using the older runtime.
+- Bound hot-update finalization health probes so an unresponsive daemon cannot
+  indefinitely block lifecycle commands.
 - Update bundled Tailscale/tailscaled to 1.106.4 and hev-socks5-tunnel to 2.21.0
   for ARM and ARM64, with verified upstream download and payload hashes.
 - Default Android native netfilter management to off, applied and verified

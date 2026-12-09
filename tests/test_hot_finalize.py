@@ -45,12 +45,13 @@ class TestHotFinalize:
         finally:
             self.sock.close()
 
-    def run_finalize(self):
+    def run_finalize(self, shell="sh", **extra_env):
         env = os.environ | {
             "MODDIR": str(self.mod), "TS_DIR": str(self.state),
             "KST_STAGED_DIR": str(self.staged), "BUNDLE_DIR": str(self.current),
         }
-        return subprocess.run(["sh", str(SCRIPT)], env=env, capture_output=True, text=True)
+        env.update(extra_env)
+        return subprocess.run([shell, str(SCRIPT)], env=env, capture_output=True, text=True, timeout=5)
 
     def test_matching_healthy_hot_install_clears_pending_update(self):
         assert self.run_finalize().returncode == 0
@@ -66,5 +67,21 @@ class TestHotFinalize:
     def test_unhealthy_runtime_preserves_pending_update(self):
         (self.state / "run/lifecycle").write_text("failed\n")
         assert self.run_finalize().returncode == 0
+        assert (self.mod / "update").exists()
+        assert self.staged.exists()
+
+    @pytest.mark.parametrize("shell", ["sh", "mksh"])
+    @pytest.mark.parametrize("busybox", [False, True])
+    def test_blocked_health_probe_is_bounded_and_preserves_pending_update(self, shell, busybox):
+        executable = shutil.which(shell)
+        busybox_path = shutil.which("busybox")
+        if not executable or (busybox and not busybox_path):
+            pytest.skip("Requested shell or BusyBox unavailable")
+        os.mkfifo(self.state / "run/probe-block")
+        (self.current / "bin/tailscale").write_text(
+            '#!/bin/sh\nread -r ignored < "$TS_DIR/run/probe-block"\n')
+        result = self.run_finalize(shell=executable, KST_CLI_TIMEOUT="1",
+                                   KST_BUSYBOX=busybox_path if busybox else "/nonexistent/busybox")
+        assert result.returncode == 0, result.stderr
         assert (self.mod / "update").exists()
         assert self.staged.exists()

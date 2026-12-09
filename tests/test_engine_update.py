@@ -1,6 +1,7 @@
 import hashlib
 import io
 import os
+import shutil
 import subprocess
 import tarfile
 from pathlib import Path
@@ -21,11 +22,16 @@ class TestEngineUpdate:
         self.state.mkdir()
         (self.bundle / 'engine-version').write_text('v1.104.2\n')
         (self.bundle / 'bin').mkdir()
+        (self.bundle / 'tailscale/scripts').mkdir(parents=True)
+        shutil.copyfile(ROOT / 'tailscale/scripts/engine-lib.sh',
+                        self.bundle / 'tailscale/scripts/engine-lib.sh')
         self.env = dict(os.environ, BUNDLE_DIR=str(self.bundle), TS_DIR=str(self.state))
 
     def run_shell(self, code):
-        library = ROOT / 'tailscale/scripts/engine-lib.sh'
-        return subprocess.run(['sh', '-c', f'. "{library}"; ' + code],
+        bundle = ROOT / 'scripts/bundle-lib.sh'
+        common = ROOT / 'tailscale/scripts/common.sh'
+        script = f'. "{bundle}"; . "{common}";\nengine_test() {{\n{code}\n}}\nwith_control_lock engine_test'
+        return subprocess.run(['sh', '-c', script],
                               env=self.env, text=True, capture_output=True)
 
     def test_bundled_engine_is_default(self):
@@ -126,6 +132,17 @@ class TestEngineUpdate:
         assert (self.state / 'engine-current').resolve() == engine
         assert (self.state / 'calls').read_text().splitlines() == ['stop']
         assert (self.state / 'tailscaled.state').read_text() == 'original identity'
+
+    def test_successful_apply_prunes_unreferenced_completed_engines(self):
+        engine = self.prepare_transaction()
+        obsolete = self.state / 'engines' / ('1.105.0-arm64-' + 'a' * 64)
+        obsolete.mkdir()
+        (obsolete / 'payload').write_text('obsolete')
+        result = self.transaction()
+        assert result.returncode == 0, result.stderr
+        assert 'cleanup failed' not in result.stderr
+        assert (self.state / 'engine-current').resolve() == engine
+        assert not obsolete.exists()
 
     def test_interrupted_transaction_restores_saved_state(self):
         engine = self.prepare_transaction()
@@ -231,6 +248,20 @@ shutil.copyfile(pathlib.Path(os.environ['ENGINE_DOWNLOAD_FIXTURE']) / source,
         assert result.returncode == 0, result.stderr
         assert (self.state / 'engine-ready/bin/tailscaled').exists()
         assert not (self.state / 'engine-current').exists()
+
+    @pytest.mark.parametrize('pending', [False, True])
+    def test_preparation_prunes_obsolete_engine_unless_recovery_is_pending(self, pending):
+        self.download_fixture()
+        obsolete = self.state / 'engines' / ('1.105.0-arm64-' + 'b' * 64)
+        obsolete.mkdir(parents=True)
+        (obsolete / 'payload').write_text('obsolete')
+        if pending:
+            (self.state / 'engine-transaction').mkdir()
+        result = self.prepare_download()
+        assert result.returncode == 0, result.stderr
+        assert 'cleanup failed' not in result.stderr
+        assert obsolete.exists() == pending
+        assert (self.state / 'engine-ready/bin/tailscaled').exists()
 
     def test_corrupt_archive_never_becomes_staged_or_active(self):
         self.download_fixture(corrupt=True)

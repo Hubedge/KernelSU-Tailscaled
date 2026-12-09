@@ -84,14 +84,22 @@ kst_dispatch() {
 }
 
 [ "$#" -eq 1 ] || { kst_error one-command-required; exit 2; }
-with_control_lock kst_dispatch "$1"
-result=$?
-case "$1" in
-  boot|start|enable|stop|disable|restart|toggle|apply-staged|migrate-legacy|engine-apply|engine-recover|web-restart|web-stop|module-event|inotify-refresh)
-    sh "$BUNDLE_DIR/scripts/status-summary.sh" >/dev/null 2>&1 || true ;;
-esac
-case "$1" in
-  boot|start|enable|restart|apply-staged)
-    sh "$BUNDLE_DIR/scripts/hot-finalize.sh" >/dev/null 2>&1 || true ;;
-esac
-exit "$result"
+# Keep follow-up readers serialized with selection and pruning as well.
+# Invoked indirectly by with_control_lock.
+# shellcheck disable=SC2317,SC2329
+kst_command() {
+  kst_dispatch "$1"
+  result=$?
+  case "$1:$result" in boot:0|engine-recover:0) kst_cleanup_versions ;; esac
+  case "$1" in
+    boot|start|enable|stop|disable|restart|toggle|apply-staged|migrate-legacy|engine-apply|engine-recover|web-restart|web-stop|module-event|inotify-refresh)
+      sh "$BUNDLE_DIR/scripts/status-summary.sh" >/dev/null 2>&1 || true ;;
+  esac
+  case "$1" in
+    boot|start|enable|restart|apply-staged)
+      sh "$BUNDLE_DIR/scripts/hot-finalize.sh" >/dev/null 2>&1 || true ;;
+  esac
+  return "$result"
+}
+
+with_control_lock kst_command "$1"

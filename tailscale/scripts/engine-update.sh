@@ -71,6 +71,7 @@ engine_prepare() (
   if [ -e "$target" ]; then engine_verify "$target" || exit 1
   else mv "$work" "$target" || exit 1; fi
   kst_pointer engine-ready "$target" || exit 1
+  kst_cleanup_versions
   engine_status
 )
 
@@ -152,5 +153,6 @@ engine_apply() (
   engine_finish_transaction || exit 1
   trap - EXIT
   rm -f "$TS_DIR/engine-ready"
+  kst_cleanup_versions
   engine_status
 )

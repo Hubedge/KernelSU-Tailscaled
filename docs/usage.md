@@ -89,8 +89,18 @@ existing destination, or absent legacy state.
 
 Persistent identity, configuration, and logs are separate from manager files.
 Checked runtime generations live under `releases/`; `current` selects the active
-generation and `previous` records the prior one. Generations are retained for
-diagnosis, not automatically pruned.
+generation and `previous` records the prior one. Successful module activation,
+engine preparation or application, and boot remove unreferenced completed
+versions. Cleanup retains both release pointers, engines selected by
+`engine-current` and `engine-ready`, and versions still in use by module
+commands or processes. A pending engine transaction defers cleanup until recovery
+completes. Cleanup failures are reported without failing an otherwise successful
+operation and are retried at the next opportunity. Temporary staging directories
+are outside this cleanup policy.
+
+The first upgrade from a runtime without version leases defers pruning until
+the next boot. This protects commands still running the older runtime; cleanup
+resumes after reboot without changing service enablement or login state.
 
 Uninstall stops owned processes but preserves v2 data. To discard a login,
 uninstall or stop the module first, then manually remove

@@ -1,13 +1,14 @@
 #!/system/bin/sh
 SCRIPT_DIR=${0%/*}
 . "$SCRIPT_DIR/common.sh"
-exec 9>&- 8>&-
+# inotifyd uses the handler from this bundle, but never executes an engine.
+exec 9>&- 8>&- 5>&-
 unset KST_LOCK_HELD
 exec 8>"$RUN_DIR/inotifyd.lock" || exit 1
 flock_command -n 8 || exit 1
 # Keep the parent-directory subscription when the module directory is replaced.
 # Filter to create/delete/move events; description reads/writes are irrelevant.
 if [ -x "$KST_BUSYBOX" ]; then
-  exec "$KST_BUSYBOX" inotifyd "$INOTIFY_HANDLER" "$MODDIR:ndmy" "${MODDIR%/*}:ndmy" 8>&8
+  exec "$KST_BUSYBOX" inotifyd "$INOTIFY_HANDLER" "$MODDIR:ndmy" "${MODDIR%/*}:ndmy" 8>&8 6>&6
 fi
-exec inotifyd "$INOTIFY_HANDLER" "$MODDIR:ndmy" "${MODDIR%/*}:ndmy" 8>&8
+exec inotifyd "$INOTIFY_HANDLER" "$MODDIR:ndmy" "${MODDIR%/*}:ndmy" 8>&8 6>&6

@@ -7,15 +7,11 @@ BUNDLE_DIR=${BUNDLE_DIR:-${SCRIPT_DIR%/tailscale/scripts}}
 MODDIR=${MODDIR:-/data/adb/modules/kernelsu-tailscaled}
 TS_DIR=${TS_DIR:-/data/adb/kernelsu-tailscaled}
 . "$BUNDLE_DIR/tailscale/scripts/engine-lib.sh"
-engine_select || { echo 'Invalid engine selection' >&2; exit 1; }
-BIN_DIR="$ENGINE_DIR/bin"
 CONFIG_DIR="$TS_DIR/config"
 LOG_DIR="$TS_DIR/logs"
 RUN_DIR="$TS_DIR/run"
 STATE_FILE="$TS_DIR/tailscaled.state"
 SOCKET_FILE="$RUN_DIR/tailscaled.sock"
-TAILSCALE_BIN="$BIN_DIR/tailscale"
-TAILSCALED_BIN="$BIN_DIR/tailscaled"
 TUNNEL_BIN="$BUNDLE_DIR/bin/hev-socks5-tunnel"
 SCRIPT_DIR="$BUNDLE_DIR/tailscale/scripts"
 SUPERVISOR_SCRIPT="$SCRIPT_DIR/tailscale-supervisor"
@@ -66,11 +62,48 @@ ensure_dirs() {
 flock_command() {
   # Android mksh closes exec-created descriptors unless each external call keeps them.
   if [ -x "$KST_BUSYBOX" ]; then
-    case "$2" in 8) "$KST_BUSYBOX" flock "$@" 8>&8 ;; 9) "$KST_BUSYBOX" flock "$@" 9>&9 ;; *) return 2 ;; esac
+    case "$2" in
+      4) "$KST_BUSYBOX" flock "$@" 4>&4 ;;
+      5) "$KST_BUSYBOX" flock "$@" 5>&5 ;;
+      6) "$KST_BUSYBOX" flock "$@" 6>&6 ;;
+      8) "$KST_BUSYBOX" flock "$@" 8>&8 ;;
+      9) "$KST_BUSYBOX" flock "$@" 9>&9 ;;
+      *) return 2 ;;
+    esac
   else
-    case "$2" in 8) flock "$@" 8>&8 ;; 9) flock "$@" 9>&9 ;; *) return 2 ;; esac
+    case "$2" in
+      4) flock "$@" 4>&4 ;;
+      5) flock "$@" 5>&5 ;;
+      6) flock "$@" 6>&6 ;;
+      8) flock "$@" 8>&8 ;;
+      9) flock "$@" 9>&9 ;;
+      *) return 2 ;;
+    esac
   fi
 }
+
+# Directory leases survive partial deletion without adding files to a bundle.
+# Recheck the inode after locking: cleanup may have won the race to this path.
+# FD 6 protects bundle readers; FD 5 protects engine users across exec and stop.
+runtime_leases() {
+  local expected actual
+  exec 6<"$BUNDLE_DIR" || return 1
+  flock_command -sn 6 || return 1
+  expected=$(stat -Lc '%d:%i' "$BUNDLE_DIR") || return 1
+  actual=$(stat -Lc '%d:%i' /proc/self/fd/6 6>&6) || return 1
+  [ "$actual" = "$expected" ] || return 1
+  engine_select || return 1
+  exec 5<"$ENGINE_DIR" || return 1
+  flock_command -sn 5 || return 1
+  expected=$(stat -Lc '%d:%i' "$ENGINE_DIR") || return 1
+  actual=$(stat -Lc '%d:%i' /proc/self/fd/5 5>&5) || return 1
+  [ "$actual" = "$expected" ]
+}
+
+runtime_leases || { echo 'Runtime selection is unavailable or being pruned' >&2; exit 1; }
+BIN_DIR="$ENGINE_DIR/bin"
+TAILSCALE_BIN="$BIN_DIR/tailscale"
+TAILSCALED_BIN="$BIN_DIR/tailscaled"
 
 awk_command() {
   if [ -x "$KST_BUSYBOX" ]; then "$KST_BUSYBOX" awk "$@"; else command awk "$@"; fi
@@ -106,8 +139,8 @@ bounded() (
   shift
   exec 9>&- 8>&- 7>&-
   unset KST_LOCK_HELD
-  if [ -x "$KST_BUSYBOX" ]; then exec "$KST_BUSYBOX" timeout -s KILL "$seconds" "$@"; fi
-  exec timeout -s KILL "$seconds" "$@"
+  if [ -x "$KST_BUSYBOX" ]; then exec "$KST_BUSYBOX" timeout -s KILL "$seconds" "$@" 6>&6 5>&5; fi
+  exec timeout -s KILL "$seconds" "$@" 6>&6 5>&5
 )
 
 valid_number() {

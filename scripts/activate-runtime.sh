@@ -70,7 +70,8 @@ kst_activate() (
   if [ "$wanted" != 1 ] && [ -f "$new/tailscale/scripts/tailscale-inotify" ]; then
     kst_runtime "$new" inotify-start || exit 1
   fi
-  rm -f "$TS_DIR/run/activation-failure"
+  rm -f "$TS_DIR/run/activation-failure" || exit 1
+  kst_cleanup_versions
 )
 
 kst_prepare_initial() {
