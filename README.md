@@ -75,4 +75,7 @@ WebUI builds, package creation, and pinned binary updates. Release history is in
 - [ryukora/Magisk-Tailscaled](https://github.com/ryukora/Magisk-Tailscaled),
   ANASFANANI, and prior contributors: original module and retained history.
 
-See [LICENSE](LICENSE), [NOTICE](NOTICE), and `webroot/licenses` for license texts.
+The module's code is licensed under [BSD-3-Clause](LICENSE). Bundled Tailscale
+and hev binaries retain their respective licenses in
+[THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt). See [NOTICE](NOTICE) and
+`webroot/licenses` for WebUI dependency notices and licenses.

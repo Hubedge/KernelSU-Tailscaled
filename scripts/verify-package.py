@@ -10,6 +10,9 @@ from pathlib import Path
 
 
 REQUIRED_ENTRIES = {
+    "LICENSE",
+    "NOTICE",
+    "THIRD_PARTY_LICENSES.txt",
     "META-INF/com/google/android/update-binary",
     "META-INF/com/google/android/updater-script",
     "module.prop",

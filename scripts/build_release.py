@@ -22,6 +22,7 @@ ROOT_FILES = (
     "skip_mount",
     "LICENSE",
     "NOTICE",
+    "THIRD_PARTY_LICENSES.txt",
     "update-kernelsu.json",
     "scripts/bundle-lib.sh",
     "scripts/runtime-control.sh",

@@ -48,6 +48,9 @@ def with_bundles(entries: dict[str, bytes]) -> dict[str, bytes]:
 def good_entries() -> dict[str, bytes]:
     return with_bundles(
         {
+            "LICENSE": b"test license\n",
+            "NOTICE": b"test notice\n",
+            "THIRD_PARTY_LICENSES.txt": b"test third-party licenses\n",
             "module.prop": (
                 b"id=kernelsu-tailscaled\n"
                 b"name=KernelSU-Tailscaled\n"
@@ -220,6 +223,12 @@ class TestPackageVerifier:
         self.assert_rejected(
             entries, "missing required entry: webroot/licenses/Lucide.txt"
         )
+
+    @pytest.mark.parametrize("name", ["LICENSE", "NOTICE", "THIRD_PARTY_LICENSES.txt"])
+    def test_rejects_missing_license_notice(self, name: str) -> None:
+        entries = good_entries()
+        entries.pop(name)
+        self.assert_rejected(entries, f"missing required entry: {name}")
 
     def test_rejects_crlf_shell_script(self) -> None:
         entries = good_entries()

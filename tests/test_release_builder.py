@@ -87,6 +87,7 @@ def make_source(root: Path) -> None:
         "skip_mount": b"\n",
         "LICENSE": b"test license\n",
         "NOTICE": b"test notice\n",
+        "THIRD_PARTY_LICENSES.txt": b"test third-party licenses\n",
         "META-INF/com/google/android/update-binary": b"#!/sbin/sh\nexit 0\n",
         "META-INF/com/google/android/updater-script": b"#MAGISK\n",
         "webroot/index.html": b"<!doctype html><title>Tailscale</title>\n",
@@ -170,6 +171,8 @@ class TestReleaseBuilder:
             with zipfile.ZipFile(first_zip) as archive:
                 names = set(archive.namelist())
                 assert "META-INF/com/google/android/update-binary" in names
+                for license_file in ("LICENSE", "NOTICE", "THIRD_PARTY_LICENSES.txt"):
+                    assert archive.read(license_file) == (source / license_file).read_bytes()
                 architectures = ("arm", "arm64") if arch == "all" else (arch,)
                 for selected in architectures:
                     manifest = dict(
